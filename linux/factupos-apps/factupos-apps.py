@@ -32,7 +32,7 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk, Gdk, GLib
 
-VERSION = "1.4.2"                                 # fuente única de versión
+VERSION = "1.4.3"                                 # fuente única de versión
 
 REPO_HOST = "soportereal.com"                     # identifica los índices del repo
 LISTS_GLOB = "/var/lib/apt/lists/*%s*_Packages" % REPO_HOST.replace(".", "*")
