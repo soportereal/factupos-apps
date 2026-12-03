@@ -33,6 +33,7 @@ public class ServicioShell extends IServicioShell.Stub {
     static final int TIPO_WIFI = 0;              // TetheringManager.TETHERING_WIFI
     static final int ALCANCE_GLOBAL = 1;         // TetheringManager.CONNECTIVITY_SCOPE_GLOBAL (Android 13+)
     static final int SEGURIDAD_WPA2 = 1;         // SoftApConfiguration.SECURITY_TYPE_WPA2_PSK
+    static final int DUPLICADO = 18;             // TetheringManager.TETHER_ERROR_DUPLICATE_REQUEST (Android 15+)
 
     public ServicioShell() { }
 
@@ -50,6 +51,13 @@ public class ServicioShell extends IServicioShell.Stub {
         }
         try {
             int r = tethering(true);
+            if (r == DUPLICADO) {
+                // 1.0.1 (#4129, Honor): ya había otro pedido de compartir por Wi-Fi (de Ajustes u otro). Se apaga lo
+                // que haya y se vuelve a pedir, una sola vez.
+                tethering(false);
+                Thread.sleep(2500);
+                r = tethering(true);
+            }
             return r == 0 ? "OK" : "Android no dejó encender la Zona Wi-Fi: " + error(r);
         } catch (Throwable t) {
             return "No se pudo encender la Zona Wi-Fi: " + causa(t);
@@ -236,19 +244,24 @@ public class ServicioShell extends IServicioShell.Stub {
         return s.append(')').toString();
     }
 
-    /** Los códigos de error de TetheringManager, en palabras. */
+    /** Los códigos de error de TetheringManager (TETHER_ERROR_*), en palabras. 1.0.1: la tabla de la 1.0.0 estaba corrida. */
     static String error(int c) {
+        String t;
         switch (c) {
-            case -1: return "no contestó a tiempo (código -1)";
-            case 3: return "el teléfono no permite compartir internet (código 3)";
-            case 4: return "la Wi-Fi está ocupada (código 4)";
-            case 5: return "error interno de Android (código 5)";
-            case 13: return "el operador no autorizó compartir internet (código 13)";
-            case 14: return "no arrancó el servidor DHCP (código 14)";
-            case 15: return "no se pudo confirmar el permiso del operador (código 15)";
-            case 16: case 17: return "falta el permiso de Shizuku (código " + c + ")";
-            default: return "código " + c;
+            case -1: t = "no contestó a tiempo"; break;
+            case 1: case 4: t = "la Wi-Fi del teléfono no está disponible"; break;
+            case 2: t = "el servicio de compartir internet no responde"; break;
+            case 3: t = "el teléfono no permite compartir internet"; break;
+            case 5: case 6: case 7: case 10: t = "error interno de Android"; break;
+            case 8: case 9: t = "no se pudo activar el paso de internet (NAT)"; break;
+            case 11: case 13: t = "el operador no autorizó compartir internet"; break;
+            case 12: t = "no arrancó el servidor DHCP"; break;
+            case 14: case 15: t = "falta el permiso de Shizuku"; break;
+            case 16: case 17: t = "Android no reconoce el pedido"; break;
+            case DUPLICADO: t = "ya hay otro pedido de compartir internet activo (apague la Zona Wi-Fi en Ajustes y pruebe de nuevo)"; break;
+            default: t = "error desconocido";
         }
+        return t + " (código " + c + ")";
     }
 
     private static String causa(Throwable t) {
