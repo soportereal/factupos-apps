@@ -284,8 +284,10 @@ public class MainActivity extends Activity {
                 + "\n\nEn CADA equipo, una sola vez, en la red «" + etNombre.getText() + "»:"
                 + "\n   Servidor:  " + (ipZona == null ? "(la IP del router de esta red)" : ipZona)
                 + "\n   Puerto:    " + ProxyServer.PUERTO
-                + "\n\niPhone: Ajustes › Wi-Fi › (i) de la red › Configurar proxy › Manual."
-                + "\nAndroid: Wi-Fi › mantener la red › Modificar › Opciones avanzadas › Proxy › Manual."
+                + "\n\nO en AUTOMÁTICO, con la dirección (URL):"
+                + "\n   http://" + (ipZona == null ? ServicioShell.IP_FIJA : ipZona) + ":" + ProxyServer.PUERTO + "/proxy.pac"
+                + "\n\niPhone: Ajustes › Wi-Fi › (i) de la red › Configurar proxy › Manual (o Automático + URL)."
+                + "\nAndroid: Wi-Fi › mantener la red › Modificar › Opciones avanzadas › Proxy › Manual (o Configuración automática + URL)."
                 + (modo.contains("LOCAL") ? "\n\n🔒 Sin el proxy anotado no hay internet: todo pasa por esta app."
                    : modo.isEmpty() ? "" : "\n\n⚠ Este teléfono no aceptó el modo «solo por la app»: sin el proxy puede haber salida directa."));
         tvProxy.setTextColor(!encendida ? GRIS : px.corriendo() ? TEXTO : ROJO);

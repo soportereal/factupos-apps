@@ -137,6 +137,8 @@ public class ProxyServer {
             } else {
                 // http://host[:puerto]/ruta  →  ruta relativa al servidor
                 String url = p[1];
+                // 1.1.1: configuración AUTOMÁTICA — el equipo pide http://<teléfono>:8282/proxy.pac (o wpad.dat)
+                if (url.startsWith("/")) { pac(out, c); return; }
                 if (!url.regionMatches(true, 0, "http://", 0, 7)) { responder(out, 400, "Solo proxy HTTP"); return; }
                 String resto = url.substring(7);
                 int barra = resto.indexOf('/');
@@ -216,6 +218,25 @@ public class ProxyServer {
         int d = s.lastIndexOf(':');
         if (d > 0 && s.indexOf(':') == d) return new String[]{s.substring(0, d), s.substring(d + 1)};
         return new String[]{s, String.valueOf(defecto)};
+    }
+
+    /**
+     * 1.1.1 (#4129): archivo PAC para «Configurar proxy › Automático» (iPhone) / «Proxy › Configuración automática»
+     * (Android). Dice «todo por este proxy», con la IP por la que el equipo llegó (sirve aunque la IP no sea la fija).
+     * Sin DIRECT: en modo «solo red local» no hay salida directa, y la regla del dueño es que TODO pase por la app.
+     */
+    private static void pac(OutputStream out, Socket c) {
+        try {
+            String ip = c.getLocalAddress().getHostAddress().replace("::ffff:", "");
+            if (ip.contains(":")) ip = "[" + ip + "]";
+            byte[] cuerpo = ("function FindProxyForURL(url, host) {\n  return \"PROXY " + ip + ":" + PUERTO + "\";\n}\n")
+                    .getBytes(StandardCharsets.UTF_8);
+            String r = "HTTP/1.1 200 OK\r\nContent-Type: application/x-ns-proxy-autoconfig\r\nContent-Length: " + cuerpo.length
+                    + "\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n";
+            out.write(r.getBytes(StandardCharsets.ISO_8859_1));
+            out.write(cuerpo);
+            out.flush();
+        } catch (Throwable ignored) { }
     }
 
     private static void responder(OutputStream out, int codigo, String texto) {
