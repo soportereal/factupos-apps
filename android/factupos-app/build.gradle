@@ -1,0 +1,23 @@
+// FactuPOS App — lanzador de factupos.com (WebView propia).
+// Caso #1523. Se compila con el mismo andamiaje que factupos-print-android
+// (AGP 8.2 / Gradle 8.2) para reusar la cache que ya vive en este servidor.
+buildscript {
+    repositories {
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        classpath 'com.android.tools.build:gradle:8.2.0'
+    }
+}
+
+allprojects {
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+task clean(type: Delete) {
+    delete rootProject.buildDir
+}

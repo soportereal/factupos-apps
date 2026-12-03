@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">FactuPOS</string>
+    <string name="sin_conexion_titulo">Sin conexión</string>
+    <string name="sin_conexion_detalle">Revisá que el teléfono tenga internet (datos o wifi) y volvé a intentarlo.</string>
+    <string name="reintentar">Reintentar</string>
+    <string name="sigue_sin_internet">Todavía no hay internet</string>
+    <string name="descargando">Descargando el archivo…</string>
+    <string name="descarga_fallo">No se pudo descargar el archivo</string>
+    <string name="sin_camara">Sin permiso de cámara no se pueden escanear códigos</string>
+    <string name="no_se_pudo_abrir">No se pudo abrir</string>
+</resources>

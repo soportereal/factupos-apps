@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.FactuPOS" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/marca</item>
+        <item name="colorAccent">@color/marca</item>
+        <item name="android:statusBarColor">@color/fondo</item>
+        <item name="android:windowBackground">@color/fondo</item>
+    </style>
+
+    <!-- Se usa solo mientras arranca: sin esto el usuario ve un rectangulo blanco
+         antes de que la WebView pinte nada. -->
+    <style name="Theme.FactuPOS.Splash" parent="Theme.FactuPOS">
+        <item name="android:windowBackground">@color/fondo</item>
+    </style>
+</resources>

@@ -1,0 +1,78 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.factupos.app'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "com.factupos.app"
+        minSdk 24
+        targetSdk 35
+        versionCode 5
+        versionName "1.3"
+        buildConfigField "String", "BUILD_DATE", "\"${new Date().format('yyyy-MM-dd HH:mm')}\""
+    }
+
+    // La keystore NO vive en el repo: se pasa por variables de entorno (o por los
+    // secrets de GitHub en CI). Sin ellas el build sigue y sale firmado con la clave
+    // debug, que sirve para probar pero NO para la tienda.
+    //
+    // POR QUE IMPORTA: Android exige que una actualizacion venga firmada con el MISMO
+    // certificado que la instalacion previa. La clave debug se regenera en cada runner,
+    // asi que sin keystore real ninguna actualizacion in-place es posible.
+    signingConfigs {
+        release {
+            def ksPath = System.getenv("ANDROID_KEYSTORE_PATH")
+            if (ksPath && file(ksPath).exists()) {
+                storeFile     file(ksPath)
+                storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias      System.getenv("ANDROID_KEY_ALIAS")
+                keyPassword   System.getenv("ANDROID_KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            def ksPath = System.getenv("ANDROID_KEYSTORE_PATH")
+            if (ksPath && file(ksPath).exists()) {
+                signingConfig signingConfigs.release
+            }
+        }
+    }
+
+    // #4129: DOS versiones del mismo código. «catalogo» = el APK de FactuPOS Apps, se actualiza sola (src/catalogo).
+    // «tienda» = el .aab de la Play Store, SIN actualizador (Google lo prohíbe; la actualiza la tienda) (src/tienda).
+    flavorDimensions "canal"
+    productFlavors {
+        catalogo { dimension "canal" }
+        tienda { dimension "canal" }
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+}
+
+configurations.all {
+    // swiperefreshlayout arrastra kotlin-stdlib-jdk7/jdk8 viejos (1.6.0) que chocan con
+    // el kotlin-stdlib unificado (1.8.22) de appcompat. Mismo arreglo que en
+    // factupos-print-android: este es un proyecto 100% Java, no necesita ninguno.
+    exclude group: 'org.jetbrains.kotlin', module: 'kotlin-stdlib-jdk7'
+    exclude group: 'org.jetbrains.kotlin', module: 'kotlin-stdlib-jdk8'
+}
+
+dependencies {
+    implementation 'androidx.appcompat:appcompat:1.6.1'
+    implementation 'androidx.core:core:1.12.0'
+    implementation 'androidx.swiperefreshlayout:swiperefreshlayout:1.1.0'
+}

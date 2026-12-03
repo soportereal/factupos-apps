@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Los mismos del manifiesto de la PWA, para que la app y la web se vean iguales. -->
+    <color name="marca">#007AFF</color>
+    <color name="fondo">#1E1E23</color>
+    <color name="texto">#FFFFFF</color>
+    <color name="texto_suave">#B7B7C2</color>
+</resources>
