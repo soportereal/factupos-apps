@@ -276,7 +276,10 @@ public class MainActivity extends Activity {
         ProxyServer px = ProxyServer.obtener();
         tvTrafico.setVisibility(encendida ? View.VISIBLE : View.GONE);
         tvTrafico.setText("Por la app: ↓ Bajada " + Registro.bytes(px.bajadaTotal.get()) + "   ·   ↑ Subida " + Registro.bytes(px.subidaTotal.get())
-                + "\nConexiones abiertas: " + px.abiertas.get());
+                + "\nConexiones abiertas: " + px.abiertas.get()
+                + "\nPedidos de otros equipos: " + px.recibidas.get()
+                + (px.recibidas.get() == 0 ? "  (ningún equipo ha llegado todavía al proxy)"
+                   : "  · último: " + px.ultimoEquipo + ", hace " + Math.max(0, (System.currentTimeMillis() - px.ultimaVez) / 1000) + " s"));
         String ipZona = ipDeLaZona(l.ifaces);
         String modo = prefs().getString("modo", "");
         tvProxy.setText(!encendida ? "Al encender la Zona Wi-Fi, acá sale lo que hay que anotar en cada equipo."
@@ -440,6 +443,35 @@ public class MainActivity extends Activity {
         return s.toString();
     }
 
+    /**
+     * 1.1.2 (#4129): ¿la app sale a internet? ¿el proxy contesta por la IP de la Zona y llega afuera?
+     * Separa «el teléfono le bloquea internet a la app» de «el iPhone no llega al proxy».
+     */
+    private String pruebaProxy() {
+        StringBuilder r = new StringBuilder("── Prueba del proxy ──\n");
+        try {
+            java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(Actualizar.URL_CATALOGO).openConnection();
+            c.setConnectTimeout(10000); c.setReadTimeout(10000);
+            r.append("Internet de la app: ").append(c.getResponseCode() == 200 ? "OK" : "FALLA (" + c.getResponseCode() + ")");
+            c.disconnect();
+        } catch (Throwable t) { r.append("Internet de la app: FALLA (").append(t.getMessage()).append(")"); }
+        r.append("\n");
+        for (String ip : new String[]{"127.0.0.1", ServicioShell.IP_FIJA}) {
+            try (java.net.Socket k = new java.net.Socket()) {
+                k.connect(new java.net.InetSocketAddress(ip, ProxyServer.PUERTO), 5000);
+                k.setSoTimeout(15000);
+                k.getOutputStream().write("CONNECT soportereal.com:443 HTTP/1.1\r\nHost: soportereal.com:443\r\n\r\n".getBytes());
+                byte[] b = new byte[64];
+                int n = k.getInputStream().read(b);
+                String l = n > 0 ? new String(b, 0, n).split("\r\n")[0] : "(sin respuesta)";
+                r.append("Proxy por ").append(ip).append(": ").append(l.contains(" 200 ") ? "OK" : "FALLA (" + l + ")").append("\n");
+            } catch (Throwable t) { r.append("Proxy por ").append(ip).append(": FALLA (").append(t.getMessage()).append(")\n"); }
+        }
+        ProxyServer px = ProxyServer.obtener();
+        r.append("Pedidos de otros equipos: ").append(px.recibidas.get()).append(px.ultimoEquipo.isEmpty() ? "" : " · último " + px.ultimoEquipo).append("\n");
+        return r.toString();
+    }
+
     private void diagnostico() {
         final IServicioShell s = servicio;
         if (s == null) {
@@ -450,7 +482,7 @@ public class MainActivity extends Activity {
         fondo.execute(() -> {
             String d;
             try { d = s.diagnostico(); } catch (Throwable t) { d = "ERROR: " + t.getMessage(); }
-            d = "FactuPOS Wi-Fi " + version() + "\nEstado Zona Wi-Fi: " + estadoAp() + " · compartiendo por: " + interfacesCompartiendo() + "\n" + d;
+            d = "FactuPOS Wi-Fi " + version() + "\n" + pruebaProxy() + "\nEstado Zona Wi-Fi: " + estadoAp() + " · compartiendo por: " + interfacesCompartiendo() + "\n" + d;
             final String texto = d;
             ui.post(() -> mostrar("Diagnóstico", texto));
         });

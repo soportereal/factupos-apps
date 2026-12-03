@@ -42,6 +42,10 @@ public class ProxyServer {
     /** Bytes por IP desde la última vez que se recogieron: {subida, bajada}. */
     private final ConcurrentHashMap<String, long[]> pendiente = new ConcurrentHashMap<>();
     final AtomicInteger abiertas = new AtomicInteger();
+    /** 1.1.2: cuántas conexiones de OTROS equipos llegaron y de quién fue la última — dice si el equipo llega a la app. */
+    final AtomicLong recibidas = new AtomicLong();
+    volatile String ultimoEquipo = "";
+    volatile long ultimaVez = 0;
     final AtomicLong subidaTotal = new AtomicLong(), bajadaTotal = new AtomicLong();
     private volatile ServerSocket ss;
     private volatile boolean vivo;
@@ -105,6 +109,11 @@ public class ProxyServer {
     private void atender(Socket c) {
         String ip = c.getInetAddress().getHostAddress();
         abiertas.incrementAndGet();
+        if (!c.getInetAddress().isLoopbackAddress() && !ip.equals(c.getLocalAddress().getHostAddress())) {
+            recibidas.incrementAndGet();
+            ultimoEquipo = ip.replace("::ffff:", "");
+            ultimaVez = System.currentTimeMillis();
+        }
         Socket s = null;
         try {
             c.setSoTimeout(30000);
