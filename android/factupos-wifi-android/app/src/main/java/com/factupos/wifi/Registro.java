@@ -32,6 +32,7 @@ public class Registro {
         List<String[]> clientes = new ArrayList<>();   // {mac, ip}
         String error;
         String ipZona;   // 1.1.3: IP del teléfono en la Zona Wi-Fi = servidor del proxy
+        ProxyServer.Resumen proxy;   // 1.1.4: el proxy corre en el proceso de shell
 
         boolean encendida() { return ap == 13 || (ap == -1 && !ifaces.isEmpty()); }
 
@@ -44,6 +45,7 @@ public class Registro {
                 l.tx = o.optLong("tx", 0);
                 l.error = o.optString("error", null);
                 l.ipZona = o.optString("ipZona", null);
+                l.proxy = ProxyServer.Resumen.de(o.optJSONObject("proxy"));
                 JSONArray a = o.optJSONArray("ifaces");
                 if (a != null) for (int i = 0; i < a.length(); i++) l.ifaces.add(a.getString(i));
                 JSONArray c = o.optJSONArray("clientes");

@@ -51,6 +51,18 @@ public class ServicioShell extends IServicioShell.Stub {
         System.exit(0);
     }
 
+    /**
+     * 1.1.4 (#4129): el proxy vive en ESTE proceso (uid 2000 = shell). Con la app (uid 10xxx) el iPhone no llegaba:
+     * «Pedidos de otros equipos: 0» y Safari no cargaba ni el proxy.pac. Los uid del sistema (< 10000) no pasan por
+     * los filtros de red por app que el Honor aplica a lo que entra desde la Zona Wi-Fi.
+     */
+    @Override
+    public String proxy(boolean recoger) {
+        ProxyServer px = ProxyServer.obtener();
+        px.iniciar();
+        return px.resumen(recoger).toString();
+    }
+
     @Override
     public String encender(String nombre, String clave) {
         try {
@@ -206,6 +218,8 @@ public class ServicioShell extends IServicioShell.Stub {
                     cl.put(new JSONObject().put("mac", e.getKey()).put("ip", e.getValue()).put("vecino", estadoDe.get(e.getKey())));
             }
             o.put("clientes", cl);
+            if (ap == 13 || !ifs.isEmpty()) ProxyServer.obtener().iniciar();   // 1.1.4: Zona encendida → proxy andando
+            o.put("proxy", ProxyServer.obtener().resumen(false));
         } catch (Throwable t) {
             try { o.put("error", causa(t)); } catch (Exception ignored) { }
         }
@@ -215,8 +229,8 @@ public class ServicioShell extends IServicioShell.Stub {
     /** Las interfaces que comparten: primero lo que dice el servicio de compartir internet, si no, por el nombre. */
     private LinkedHashSet<String> interfaces() {
         LinkedHashSet<String> ifs = new LinkedHashSet<>();
-        Pattern tet = Pattern.compile("^\\s*([A-Za-z0-9_.-]+) - TetheredState");
-        for (String l : ejecutar("dumpsys tethering | grep TetheredState").split("\n")) {
+        Pattern tet = Pattern.compile("^\\s*([A-Za-z0-9_.-]+) - (Tethered|LocalHotspot)State");
+        for (String l : ejecutar("dumpsys tethering | grep -E 'TetheredState|LocalHotspotState'").split("\n")) {
             Matcher x = tet.matcher(l);
             if (x.find()) ifs.add(x.group(1));
         }

@@ -274,16 +274,24 @@ public class MainActivity extends Activity {
                 : "Comparte: " + datos);
         tvDatos.setTextColor(datos == null ? ROJO : GRIS);
         ProxyServer px = ProxyServer.obtener();
+        // 1.1.4: los números salen del proxy de shell (el de verdad); si no hay, del de la app
+        ProxyServer.Resumen rs = l.proxy;
+        long baja = rs != null ? rs.baja : px.bajadaTotal.get(), sube = rs != null ? rs.sube : px.subidaTotal.get();
+        long abiertas = rs != null ? rs.abiertas : px.abiertas.get(), recibidas = rs != null ? rs.recibidas : px.recibidas.get();
+        String ultimo = rs != null ? rs.ultimo : px.ultimoEquipo;
+        long ultimaVez = rs != null ? rs.ultimaVez : px.ultimaVez;
+        boolean anda = rs != null ? rs.corriendo : px.corriendo();
+        String errPx = rs != null ? (rs.error.isEmpty() ? null : rs.error) : px.error;
         tvTrafico.setVisibility(encendida ? View.VISIBLE : View.GONE);
-        tvTrafico.setText("Por la app: ↓ Bajada " + Registro.bytes(px.bajadaTotal.get()) + "   ·   ↑ Subida " + Registro.bytes(px.subidaTotal.get())
-                + "\nConexiones abiertas: " + px.abiertas.get()
-                + "\nPedidos de otros equipos: " + px.recibidas.get()
-                + (px.recibidas.get() == 0 ? "  (ningún equipo ha llegado todavía al proxy)"
-                   : "  · último: " + px.ultimoEquipo + ", hace " + Math.max(0, (System.currentTimeMillis() - px.ultimaVez) / 1000) + " s"));
+        tvTrafico.setText("Por la app: ↓ Bajada " + Registro.bytes(baja) + "   ·   ↑ Subida " + Registro.bytes(sube)
+                + "\nConexiones abiertas: " + abiertas
+                + "\nPedidos de otros equipos: " + recibidas
+                + (recibidas == 0 ? "  (ningún equipo ha llegado todavía al proxy)"
+                   : "  · último: " + ultimo + ", hace " + Math.max(0, (System.currentTimeMillis() - ultimaVez) / 1000) + " s"));
         String ipZona = l.ipZona != null && !l.ipZona.isEmpty() ? l.ipZona : ipDeLaZona(l.ifaces);
         String modo = prefs().getString("modo", "");
         tvProxy.setText(!encendida ? "Al encender la Zona Wi-Fi, acá sale lo que hay que anotar en cada equipo."
-                : (px.corriendo() ? "✓ Proxy andando" : "✗ El proxy no arrancó" + (px.error != null ? ": " + px.error : ""))
+                : (anda ? "✓ Proxy andando" + (rs != null ? " (con Shizuku)" : " (solo la app)") : "✗ El proxy no arrancó" + (errPx != null ? ": " + errPx : ""))
                 + "\n\nEn CADA equipo, una sola vez, en la red «" + etNombre.getText() + "»:"
                 + "\n   Servidor:  " + (ipZona == null ? "(la IP del router de esta red)" : ipZona)
                 + "\n   Puerto:    " + ProxyServer.PUERTO
@@ -293,7 +301,7 @@ public class MainActivity extends Activity {
                 + "\nAndroid: Wi-Fi › mantener la red › Modificar › Opciones avanzadas › Proxy › Manual (o Configuración automática + URL)."
                 + (modo.contains("LOCAL") ? "\n\n🔒 Sin el proxy anotado no hay internet: todo pasa por esta app."
                    : modo.isEmpty() ? "" : "\n\n⚠ Este teléfono no aceptó el modo «solo por la app»: sin el proxy puede haber salida directa."));
-        tvProxy.setTextColor(!encendida ? GRIS : px.corriendo() ? TEXTO : ROJO);
+        tvProxy.setTextColor(!encendida ? GRIS : anda ? TEXTO : ROJO);
 
         boolean listo = es == EstadoShizuku.LISTO && !ocupado;
         btEncender.setEnabled(listo);
@@ -462,8 +470,11 @@ public class MainActivity extends Activity {
                 r.append("Proxy por ").append(ip).append(": ").append(l.contains(" 200 ") ? "OK" : "FALLA (" + l + ")").append("\n");
             } catch (Throwable t) { r.append("Proxy por ").append(ip).append(": FALLA (").append(t.getMessage()).append(")\n"); }
         }
-        ProxyServer px = ProxyServer.obtener();
-        r.append("Pedidos de otros equipos: ").append(px.recibidas.get()).append(px.ultimoEquipo.isEmpty() ? "" : " · último " + px.ultimoEquipo).append("\n");
+        try {
+            ProxyServer.Resumen rs = ProxyServer.Resumen.de(new org.json.JSONObject(servicio.proxy(false)));
+            r.append("Proxy de shell: ").append(rs.corriendo ? "andando" : "NO anda " + rs.error)
+             .append(" · pedidos de otros equipos: ").append(rs.recibidas).append(rs.ultimo.isEmpty() ? "" : " · último " + rs.ultimo).append("\n");
+        } catch (Throwable t) { r.append("Proxy de shell: ERROR ").append(t.getMessage()).append("\n"); }
         return r.toString();
     }
 

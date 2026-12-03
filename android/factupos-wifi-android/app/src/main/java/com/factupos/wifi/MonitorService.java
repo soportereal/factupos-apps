@@ -50,7 +50,11 @@ public class MonitorService extends Service {
 
     private final ServiceConnection conexion = new ServiceConnection() {
         @Override public void onServiceConnected(ComponentName n, IBinder b) {
-            if (b != null && b.pingBinder()) servicio = IServicioShell.Stub.asInterface(b);
+            if (b != null && b.pingBinder()) {
+                servicio = IServicioShell.Stub.asInterface(b);
+                ProxyServer.obtener().detener();   // 1.1.4: suelta el puerto para el de shell
+                try { servicio.proxy(false); } catch (Throwable ignored) { }
+            }
         }
         @Override public void onServiceDisconnected(ComponentName n) { servicio = null; }
     };
@@ -70,8 +74,8 @@ public class MonitorService extends Service {
             if (Shizuku.pingBinder() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED)
                 Shizuku.bindUserService(args, conexion);
         } catch (Throwable ignored) { }
-        // 1.1.0: el proxy por el que pasa TODO el internet de los equipos (#4129) + que el teléfono no se duerma
-        ProxyServer.obtener().iniciar();
+        // 1.1.0: el proxy por el que pasa TODO el internet de los equipos (#4129) + que el teléfono no se duerma.
+        // 1.1.4: el proxy corre en el proceso de shell (ver ServicioShell.proxy); el de la app solo si Shizuku no está.
         try {
             android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
             despierto = pm.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "factupos-wifi:proxy");
@@ -88,8 +92,18 @@ public class MonitorService extends Service {
 
     private final Runnable vuelta = new Runnable() {
         @Override public void run() {
-            ProxyServer px = ProxyServer.obtener();
+            ProxyServer px = ProxyServer.obtener();   // el de la app: solo de respaldo si Shizuku no está
             Registro.sumarTrafico(MonitorService.this, px.recoger());
+            IServicioShell sh = servicio;
+            ProxyServer.Resumen rs = null;
+            if (sh != null) {
+                try {
+                    // 1.1.4: el proxy de verdad corre en el proceso de shell (el Honor no deja entrar a la app)
+                    if (px.corriendo()) px.detener();
+                    rs = ProxyServer.Resumen.de(new org.json.JSONObject(sh.proxy(true)));
+                    Registro.sumarTrafico(MonitorService.this, rs.porIp);
+                } catch (Throwable ignored) { }
+            } else if (!px.corriendo()) px.iniciar();
             boolean vivo = false;
             try { vivo = Shizuku.pingBinder(); } catch (Throwable ignored) { }
             if (!vivo) { h.postDelayed(this, CADA_MS); return; }   // el proxy sigue andando aunque Shizuku se caiga
@@ -107,7 +121,8 @@ public class MonitorService extends Service {
                         apagadas = 0;
                         ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).notify(AVISO, aviso(
                                 "Zona Wi-Fi encendida · " + l.clientes.size() + (l.clientes.size() == 1 ? " equipo" : " equipos"),
-                                "Proxy " + ProxyServer.PUERTO + " · ↓ " + Registro.bytes(px.bajadaTotal.get()) + " · ↑ " + Registro.bytes(px.subidaTotal.get())));
+                                "Proxy " + ProxyServer.PUERTO + " · ↓ " + Registro.bytes(rs != null ? rs.baja : px.bajadaTotal.get())
+                                        + " · ↑ " + Registro.bytes(rs != null ? rs.sube : px.subidaTotal.get())));
                     }
                 } catch (Throwable ignored) { }
             }

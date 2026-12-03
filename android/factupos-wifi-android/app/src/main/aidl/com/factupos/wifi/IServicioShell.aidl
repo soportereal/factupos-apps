@@ -20,4 +20,8 @@ interface IServicioShell {
     // 1.0.2: el estado leído del sistema (el Honor no manda el aviso «pegajoso»): JSON con
     // ap (13 = encendida), ifaces, rx/tx (bytes de la Zona Wi-Fi) y clientes [{mac, ip}].
     String estado() = 5;
+
+    // 1.1.4: el PROXY corre acá, como «shell» (uid 2000): el Honor no dejaba que el iPhone le llegara a la app.
+    // Lo arranca si no está; devuelve JSON con los totales y, con recoger, los bytes por IP desde la última vez.
+    String proxy(boolean recoger) = 6;
 }

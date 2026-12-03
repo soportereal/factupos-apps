@@ -86,6 +86,49 @@ public class ProxyServer {
         return r;
     }
 
+    /** 1.1.4: totales para la pantalla (y, con recoger, los bytes por IP desde la última vez). */
+    org.json.JSONObject resumen(boolean recoger) {
+        org.json.JSONObject o = new org.json.JSONObject();
+        try {
+            o.put("corriendo", corriendo()).put("error", error == null ? "" : error)
+             .put("abiertas", abiertas.get()).put("recibidas", recibidas.get())
+             .put("ultimo", ultimoEquipo).put("ultimaVez", ultimaVez)
+             .put("sube", subidaTotal.get()).put("baja", bajadaTotal.get());
+            if (recoger) {
+                org.json.JSONObject por = new org.json.JSONObject();
+                for (Map.Entry<String, long[]> e : recoger().entrySet())
+                    por.put(e.getKey(), new org.json.JSONArray().put(e.getValue()[0]).put(e.getValue()[1]));
+                o.put("porIp", por);
+            }
+        } catch (Exception ignored) { }
+        return o;
+    }
+
+    /** 1.1.4: lo mismo leído del otro proceso (el de shell), para la pantalla y el monitor. */
+    static class Resumen {
+        boolean corriendo; String error = "", ultimo = ""; long abiertas, recibidas, ultimaVez, sube, baja;
+        Map<String, long[]> porIp = new HashMap<>();
+
+        static Resumen de(org.json.JSONObject o) {
+            Resumen r = new Resumen();
+            if (o == null) return null;
+            r.corriendo = o.optBoolean("corriendo"); r.error = o.optString("error", "");
+            r.abiertas = o.optLong("abiertas"); r.recibidas = o.optLong("recibidas");
+            r.ultimo = o.optString("ultimo", ""); r.ultimaVez = o.optLong("ultimaVez");
+            r.sube = o.optLong("sube"); r.baja = o.optLong("baja");
+            org.json.JSONObject p = o.optJSONObject("porIp");
+            if (p != null) {
+                java.util.Iterator<String> it = p.keys();
+                while (it.hasNext()) {
+                    String ip = it.next();
+                    org.json.JSONArray a = p.optJSONArray(ip);
+                    if (a != null) r.porIp.put(ip, new long[]{a.optLong(0), a.optLong(1)});
+                }
+            }
+            return r;
+        }
+    }
+
     private void aceptar() {
         while (vivo) {
             try {
