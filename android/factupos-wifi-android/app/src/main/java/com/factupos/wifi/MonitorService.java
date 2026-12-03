@@ -36,6 +36,12 @@ public class MonitorService extends Service {
     private volatile IServicioShell servicio;
     private Shizuku.UserServiceArgs args;
     private int apagadas = 0;
+    private android.os.PowerManager.WakeLock despierto;
+    private android.net.wifi.WifiManager.WifiLock wifiDespierto;
+
+    static void detener(Context c) {
+        c.stopService(new Intent(c, MonitorService.class));
+    }
 
     static void arrancar(Context c) {
         if (corriendo) return;
@@ -55,7 +61,7 @@ public class MonitorService extends Service {
         corriendo = true;
         NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         nm.createNotificationChannel(new NotificationChannel(CANAL, "Zona Wi-Fi encendida", NotificationManager.IMPORTANCE_LOW));
-        Notification n = aviso("Zona Wi-Fi encendida", "Anotando los equipos que se conectan");
+        Notification n = aviso("Zona Wi-Fi encendida", "Proxy en el puerto " + ProxyServer.PUERTO + " · anotando los equipos");
         if (Build.VERSION.SDK_INT >= 34) startForeground(AVISO, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
         else startForeground(AVISO, n);
         args = new Shizuku.UserServiceArgs(new ComponentName(getPackageName(), ServicioShell.class.getName()))
@@ -63,6 +69,16 @@ public class MonitorService extends Service {
         try {
             if (Shizuku.pingBinder() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED)
                 Shizuku.bindUserService(args, conexion);
+        } catch (Throwable ignored) { }
+        // 1.1.0: el proxy por el que pasa TODO el internet de los equipos (#4129) + que el teléfono no se duerma
+        ProxyServer.obtener().iniciar();
+        try {
+            android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+            despierto = pm.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "factupos-wifi:proxy");
+            despierto.acquire();
+            android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
+            wifiDespierto = wm.createWifiLock(android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF, "factupos-wifi:proxy");
+            wifiDespierto.acquire();
         } catch (Throwable ignored) { }
         hilo = new HandlerThread("monitor");
         hilo.start();
@@ -72,9 +88,11 @@ public class MonitorService extends Service {
 
     private final Runnable vuelta = new Runnable() {
         @Override public void run() {
+            ProxyServer px = ProxyServer.obtener();
+            Registro.sumarTrafico(MonitorService.this, px.recoger());
             boolean vivo = false;
             try { vivo = Shizuku.pingBinder(); } catch (Throwable ignored) { }
-            if (!vivo) { stopSelf(); return; }
+            if (!vivo) { h.postDelayed(this, CADA_MS); return; }   // el proxy sigue andando aunque Shizuku se caiga
             Actualizar.revisar(MonitorService.this, false);   // 1.0.3: también con la app cerrada (cada 6 h)
             IServicioShell s = servicio;
             if (s == null) {
@@ -89,7 +107,7 @@ public class MonitorService extends Service {
                         apagadas = 0;
                         ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).notify(AVISO, aviso(
                                 "Zona Wi-Fi encendida · " + l.clientes.size() + (l.clientes.size() == 1 ? " equipo" : " equipos"),
-                                "↓ " + Registro.bytes(l.tx) + " bajada · ↑ " + Registro.bytes(l.rx) + " subida"));
+                                "Proxy " + ProxyServer.PUERTO + " · ↓ " + Registro.bytes(px.bajadaTotal.get()) + " · ↑ " + Registro.bytes(px.subidaTotal.get())));
                     }
                 } catch (Throwable ignored) { }
             }
@@ -111,6 +129,11 @@ public class MonitorService extends Service {
     public void onDestroy() {
         corriendo = false;
         if (h != null) h.removeCallbacksAndMessages(null);
+        ProxyServer px = ProxyServer.obtener();
+        Registro.sumarTrafico(this, px.recoger());
+        px.detener();
+        try { if (despierto != null && despierto.isHeld()) despierto.release(); } catch (Throwable ignored) { }
+        try { if (wifiDespierto != null && wifiDespierto.isHeld()) wifiDespierto.release(); } catch (Throwable ignored) { }
         if (hilo != null) hilo.quitSafely();
         try { Shizuku.unbindUserService(args, conexion, false); } catch (Throwable ignored) { }
         super.onDestroy();

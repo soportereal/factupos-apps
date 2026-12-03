@@ -58,6 +58,7 @@ public class Registro {
     static class Equipo {
         String mac, ip, nombre;
         long primera, ultima;
+        long sube, baja;      // 1.1.0: bytes que pasaron por el proxy de la app (acumulado)
         int veces;
         boolean conectado;
     }
@@ -115,11 +116,47 @@ public class Registro {
             e.primera = o.optLong("primera", 0);
             e.ultima = o.optLong("ultima", 0);
             e.veces = o.optInt("veces", 0);
+            e.sube = o.optLong("sube", 0);
+            e.baja = o.optLong("baja", 0);
             e.conectado = conectados.contains(mac);
             r.add(e);
         }
         Collections.sort(r, (a, b) -> a.conectado != b.conectado ? (a.conectado ? -1 : 1) : Long.compare(b.ultima, a.ultima));
         return r;
+    }
+
+    /**
+     * 1.1.0: suma lo que contó el proxy (por IP) al equipo que tiene esa IP (el más reciente, por si una IP se reusó).
+     * Si la IP todavía no tiene MAC conocida, se anota aparte como «ip:<IP>» para no perder el consumo.
+     */
+    static synchronized void sumarTrafico(Context c, java.util.Map<String, long[]> porIp) {
+        if (porIp.isEmpty()) return;
+        JSONObject todos = cargar(c);
+        try {
+            for (java.util.Map.Entry<String, long[]> e : porIp.entrySet()) {
+                String ip = e.getKey().replace("::ffff:", "");
+                String mac = null;
+                long mejor = -1;
+                Iterator<String> it = todos.keys();
+                while (it.hasNext()) {
+                    String k = it.next();
+                    JSONObject o = todos.getJSONObject(k);
+                    if (ip.equals(o.optString("ip")) && o.optLong("ultima", 0) > mejor) { mejor = o.optLong("ultima", 0); mac = k; }
+                }
+                if (mac == null) mac = "ip:" + ip;
+                JSONObject o = todos.optJSONObject(mac);
+                if (o == null) {
+                    o = new JSONObject();
+                    long ahora = System.currentTimeMillis();
+                    o.put("ip", ip).put("primera", ahora).put("ultima", ahora).put("veces", 1).put("nombre", "");
+                }
+                o.put("sube", o.optLong("sube", 0) + e.getValue()[0]);
+                o.put("baja", o.optLong("baja", 0) + e.getValue()[1]);
+                todos.put(mac, o);
+            }
+            recortar(todos);
+        } catch (Exception ignored) { }
+        p(c).edit().putString("equipos", todos.toString()).apply();
     }
 
     static synchronized void nombrar(Context c, String mac, String nombre) {

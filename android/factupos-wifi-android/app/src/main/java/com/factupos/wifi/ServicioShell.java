@@ -40,6 +40,8 @@ public class ServicioShell extends IServicioShell.Stub {
     static final String PAQUETE_SHELL = "com.android.shell";
     static final int TIPO_WIFI = 0;              // TetheringManager.TETHERING_WIFI
     static final int ALCANCE_GLOBAL = 1;         // TetheringManager.CONNECTIVITY_SCOPE_GLOBAL (Android 13+)
+    static final int ALCANCE_LOCAL = 2;          // TetheringManager.CONNECTIVITY_SCOPE_LOCAL: DHCP sin salida a internet
+    static final String IP_FIJA = "192.168.43.1";
     static final int SEGURIDAD_WPA2 = 1;         // SoftApConfiguration.SECURITY_TYPE_WPA2_PSK
     static final int DUPLICADO = 18;             // TetheringManager.TETHER_ERROR_DUPLICATE_REQUEST (Android 15+)
 
@@ -57,16 +59,23 @@ public class ServicioShell extends IServicioShell.Stub {
         } catch (Throwable t) {
             return "No se pudo poner el nombre y la clave: " + causa(t);
         }
+        // 1.1.0 (#4129, dueño: «todas las peticiones deben aparecer como si ocurrieran en el mismo teléfono»):
+        // se prueba de lo más cerrado a lo más abierto y se queda con el primero que Android acepte:
+        //   LOCAL  = la red da DHCP pero NO salida directa a internet → solo navega quien pase por el proxy de la app
+        //   GLOBAL = compartir internet normal (por si el teléfono no acepta el modo local; la app lo avisa)
+        //   ip fija 192.168.43.1 = que el proxy anotado en cada equipo no cambie al volver a encender
+        // Antes de cada intento se apaga lo que haya (si no, Android contesta 18 = pedido duplicado).
+        int ultimo = -1;
         try {
-            int r = tethering(true);
-            if (r == DUPLICADO) {
-                // 1.0.1 (#4129, Honor): ya había otro pedido de compartir por Wi-Fi (de Ajustes u otro). Se apaga lo
-                // que haya y se vuelve a pedir, una sola vez.
+            boolean[][] intentos = {{true, true}, {true, false}, {false, true}, {false, false}};
+            for (boolean[] it : intentos) {
                 tethering(false);
-                Thread.sleep(2500);
-                r = tethering(true);
+                Thread.sleep(1500);
+                int r = tethering(true, it[0], it[1]);
+                if (r == 0) return "OK " + (it[0] ? "LOCAL" : "GLOBAL") + (it[1] ? " FIJA" : "");
+                ultimo = r;
             }
-            return r == 0 ? "OK" : "Android no dejó encender la Zona Wi-Fi: " + error(r);
+            return "Android no dejó encender la Zona Wi-Fi: " + error(ultimo);
         } catch (Throwable t) {
             return "No se pudo encender la Zona Wi-Fi: " + causa(t);
         }
@@ -256,13 +265,17 @@ public class ServicioShell extends IServicioShell.Stub {
 
     /** Enciende o apaga «compartir internet por Wi-Fi». Devuelve el código de Android (0 = bien, -1 = no contestó). */
     private int tethering(boolean encender) throws Exception {
+        return tethering(encender, false, false);
+    }
+
+    private int tethering(boolean encender, boolean local, boolean ipFija) throws Exception {
         Object con = servicio("tethering", "android.net.ITetheringConnector");
         Escucha escucha = new Escucha();
         Object oyente = Class.forName("android.net.IIntResultListener$Stub")
                 .getMethod("asInterface", IBinder.class).invoke(null, escucha);
         if (encender) {
             Method m = metodo(con, "startTethering");
-            m.invoke(con, argumentos(m, solicitud(), oyente));
+            m.invoke(con, argumentos(m, solicitud(local, ipFija), oyente));
         } else {
             Method m = metodo(con, "stopTethering");
             m.invoke(con, argumentos(m, null, oyente));
@@ -272,12 +285,16 @@ public class ServicioShell extends IServicioShell.Stub {
     }
 
     /** La solicitud de «compartir por Wi-Fi»: sin pedirle permiso al operador ni mostrar pantallas. */
-    private static Object solicitud() throws Exception {
+    private static Object solicitud(boolean local, boolean ipFija) throws Exception {
         Object p = Class.forName("android.net.TetheringRequestParcel").getConstructor().newInstance();
         poner(p, "tetheringType", TIPO_WIFI);
         poner(p, "exemptFromEntitlementCheck", true);
         poner(p, "showProvisioningUi", false);
-        poner(p, "connectivityScope", ALCANCE_GLOBAL);
+        poner(p, "connectivityScope", local ? ALCANCE_LOCAL : ALCANCE_GLOBAL);
+        if (ipFija) {
+            Object dir = Class.forName("android.net.LinkAddress").getConstructor(String.class).newInstance(IP_FIJA + "/24");
+            poner(p, "localIPv4Address", dir);
+        }
         return p;
     }
 

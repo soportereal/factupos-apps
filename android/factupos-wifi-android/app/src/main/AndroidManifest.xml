@@ -9,6 +9,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- 1.0.2: registro de equipos con la app cerrada (servicio en primer plano «dispositivo conectado») -->
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <!-- 1.1.0: que el teléfono no se duerma con el proxy andando -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <!-- Se actualiza sola, igual que FactuPOS GPS -->

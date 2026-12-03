@@ -66,7 +66,7 @@ public class MainActivity extends Activity {
     private Shizuku.UserServiceArgs argsServicio;
     private boolean ocupado = false, visible = false;
 
-    private TextView tvShizuku, tvEstado, tvConectados, tvDatos, tvTrafico;
+    private TextView tvShizuku, tvEstado, tvConectados, tvDatos, tvTrafico, tvProxy;
     private LinearLayout listaRegistro;
     private volatile Registro.Lectura ultima;      // 1.0.2: lo último leído del sistema por Shizuku
     private Button btShizuku, btEncender, btActualizar;   // 1.0.3: permiso para actualizarse sola
@@ -273,9 +273,22 @@ public class MainActivity extends Activity {
         tvDatos.setText(datos == null ? "⚠ Este teléfono no tiene internet ahora: encienda los datos móviles."
                 : "Comparte: " + datos);
         tvDatos.setTextColor(datos == null ? ROJO : GRIS);
-        tvTrafico.setVisibility(encendida && (l.rx > 0 || l.tx > 0) ? View.VISIBLE : View.GONE);
-        tvTrafico.setText("↓ Bajada " + Registro.bytes(l.tx) + "   ·   ↑ Subida " + Registro.bytes(l.rx)
-                + "\nEntre todos los equipos, desde que se encendió.");
+        ProxyServer px = ProxyServer.obtener();
+        tvTrafico.setVisibility(encendida ? View.VISIBLE : View.GONE);
+        tvTrafico.setText("Por la app: ↓ Bajada " + Registro.bytes(px.bajadaTotal.get()) + "   ·   ↑ Subida " + Registro.bytes(px.subidaTotal.get())
+                + "\nConexiones abiertas: " + px.abiertas.get());
+        String ipZona = ipDeLaZona(l.ifaces);
+        String modo = prefs().getString("modo", "");
+        tvProxy.setText(!encendida ? "Al encender la Zona Wi-Fi, acá sale lo que hay que anotar en cada equipo."
+                : (px.corriendo() ? "✓ Proxy andando" : "✗ El proxy no arrancó" + (px.error != null ? ": " + px.error : ""))
+                + "\n\nEn CADA equipo, una sola vez, en la red «" + etNombre.getText() + "»:"
+                + "\n   Servidor:  " + (ipZona == null ? "(la IP del router de esta red)" : ipZona)
+                + "\n   Puerto:    " + ProxyServer.PUERTO
+                + "\n\niPhone: Ajustes › Wi-Fi › (i) de la red › Configurar proxy › Manual."
+                + "\nAndroid: Wi-Fi › mantener la red › Modificar › Opciones avanzadas › Proxy › Manual."
+                + (modo.contains("LOCAL") ? "\n\n🔒 Sin el proxy anotado no hay internet: todo pasa por esta app."
+                   : modo.isEmpty() ? "" : "\n\n⚠ Este teléfono no aceptó el modo «solo por la app»: sin el proxy puede haber salida directa."));
+        tvProxy.setTextColor(!encendida ? GRIS : px.corriendo() ? TEXTO : ROJO);
 
         boolean listo = es == EstadoShizuku.LISTO && !ocupado;
         btEncender.setEnabled(listo);
@@ -289,6 +302,24 @@ public class MainActivity extends Activity {
             pintarConectados(null, encendida ? "Para ver los equipos conectados hace falta Shizuku." : "La Zona Wi-Fi está apagada.");
         }
         pintarRegistro(l);
+    }
+
+    /** La IPv4 del teléfono en la Zona Wi-Fi (la que se anota como servidor del proxy). */
+    static String ipDeLaZona(List<String> ifaces) {
+        try {
+            for (String n : ifaces) {
+                java.net.NetworkInterface ni = java.net.NetworkInterface.getByName(n);
+                if (ni == null) continue;
+                for (java.net.InterfaceAddress a : ni.getInterfaceAddresses())
+                    if (a.getAddress() instanceof java.net.Inet4Address) return a.getAddress().getHostAddress();
+            }
+            java.util.Enumeration<java.net.NetworkInterface> todas = java.net.NetworkInterface.getNetworkInterfaces();
+            while (todas != null && todas.hasMoreElements()) {
+                for (java.net.InterfaceAddress a : todas.nextElement().getInterfaceAddresses())
+                    if (ServicioShell.IP_FIJA.equals(a.getAddress().getHostAddress())) return ServicioShell.IP_FIJA;
+            }
+        } catch (Throwable ignored) { }
+        return null;
     }
 
     private void pintarShizuku(int color, String texto, String boton) {
@@ -329,7 +360,8 @@ public class MainActivity extends Activity {
                     + "\n     MAC " + e.mac + (e.ip.isEmpty() ? "" : "   ·   IP " + e.ip)
                     + "\n     Primera vez " + f.format(new java.util.Date(e.primera))
                     + "   ·   Última " + f.format(new java.util.Date(e.ultima))
-                    + "\n     Se ha conectado " + e.veces + (e.veces == 1 ? " vez" : " veces");
+                    + "\n     Se ha conectado " + e.veces + (e.veces == 1 ? " vez" : " veces")
+                    + "\n     ↓ Bajada " + Registro.bytes(e.baja) + "   ·   ↑ Subida " + Registro.bytes(e.sube);
             TextView t = texto(linea, 13, TEXTO, false);
             t.setPadding(0, dp(6), 0, dp(6));
             t.setOnClickListener(v -> ponerNombre(e.mac, e.nombre));
@@ -369,9 +401,18 @@ public class MainActivity extends Activity {
             final String res = r;
             ui.post(() -> {
                 ocupado = false;
-                if ("OK".equals(res)) {
-                    aviso(encendida ? "Zona Wi-Fi apagada" : "Zona Wi-Fi encendida: «" + nombre + "»");
-                    if (!encendida) MonitorService.arrancar(this);
+                if (res.startsWith("OK")) {
+                    if (encendida) {
+                        MonitorService.detener(this);
+                        aviso("Zona Wi-Fi apagada");
+                    } else {
+                        prefs().edit().putString("modo", res).apply();
+                        MonitorService.arrancar(this);
+                        if (res.contains("LOCAL")) aviso("Zona Wi-Fi encendida: «" + nombre + "». Todo pasa por el proxy de la app.");
+                        else mostrar("Encendida, pero con salida directa",
+                                "Este teléfono no aceptó el modo «solo por la app». Los equipos que NO tengan el proxy anotado "
+                                + "pueden intentar navegar directo, sin pasar por la app.\n\nToque «Diagnóstico» y mándelo a soporte.");
+                    }
                 }
                 else mostrar("No se pudo", res + "\n\nSi sigue fallando, toque «Diagnóstico» y mándele el texto a soporte.");
                 refrescar();
@@ -486,6 +527,13 @@ public class MainActivity extends Activity {
         btEncender.setMinHeight(dp(56));
         btEncender.setOnClickListener(v -> encenderApagar());
         c3.addView(btEncender);
+
+        // 3b) Proxy (1.1.0): lo que hay que anotar en cada equipo
+        LinearLayout cP = tarjeta(raiz);
+        cP.addView(texto("Proxy de la app", 16, TEXTO, true));
+        tvProxy = texto("", 14, GRIS, false);
+        tvProxy.setTypeface(android.graphics.Typeface.MONOSPACE);
+        cP.addView(tvProxy);
 
         // 4) Conectados
         LinearLayout c4 = tarjeta(raiz);
