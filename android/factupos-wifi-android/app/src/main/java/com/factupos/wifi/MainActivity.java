@@ -66,7 +66,9 @@ public class MainActivity extends Activity {
     private Shizuku.UserServiceArgs argsServicio;
     private boolean ocupado = false, visible = false;
 
-    private TextView tvShizuku, tvEstado, tvConectados, tvDatos;
+    private TextView tvShizuku, tvEstado, tvConectados, tvDatos, tvTrafico;
+    private LinearLayout listaRegistro;
+    private volatile Registro.Lectura ultima;      // 1.0.2: lo último leído del sistema por Shizuku
     private Button btShizuku, btEncender;
     private EditText etNombre, etClave;
     private LinearLayout lista;
@@ -83,6 +85,8 @@ public class MainActivity extends Activity {
         Shizuku.addBinderReceivedListenerSticky(alLlegarShizuku);
         Shizuku.addBinderDeadListener(alMorirShizuku);
         Shizuku.addRequestPermissionResultListener(alResponderPermiso);
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+            requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 42);
     }
 
     @Override
@@ -106,7 +110,7 @@ public class MainActivity extends Activity {
         Shizuku.removeBinderReceivedListener(alLlegarShizuku);
         Shizuku.removeBinderDeadListener(alMorirShizuku);
         Shizuku.removeRequestPermissionResultListener(alResponderPermiso);
-        try { if (Shizuku.pingBinder()) Shizuku.unbindUserService(argsServicio, conexion, true); } catch (Throwable ignored) { }
+        try { if (Shizuku.pingBinder()) Shizuku.unbindUserService(argsServicio, conexion, false); } catch (Throwable ignored) { }
         fondo.shutdownNow();
         super.onDestroy();
     }
@@ -229,26 +233,57 @@ public class MainActivity extends Activity {
                 pintarShizuku(VERDE, "✓ Shizuku listo", null);
         }
 
-        int ap = estadoAp();
-        boolean encendida = ap == AP_ENCENDIDA;
+        final IServicioShell s = servicio;
+        if (s != null && es == EstadoShizuku.LISTO) {
+            // 1.0.2: el estado se le PREGUNTA al sistema (el Honor no manda el aviso de Android que leía la 1.0.1)
+            fondo.execute(() -> {
+                Registro.Lectura l;
+                try { l = Registro.Lectura.de(s.estado()); } catch (Throwable t) { l = lecturaAviso(); }
+                Registro.anotar(this, l);
+                final Registro.Lectura fl = l;
+                ui.post(() -> pintar(fl, EstadoShizuku.LISTO));
+            });
+        } else {
+            pintar(lecturaAviso(), es);
+        }
+        if (visible) ui.postDelayed(tic, 4000);
+    }
+
+    /** Sin Shizuku: lo que diga el aviso «pegajoso» de Android (en algunos teléfonos no llega). */
+    private Registro.Lectura lecturaAviso() {
+        Registro.Lectura l = new Registro.Lectura();
+        l.ap = estadoAp();
+        l.ifaces = interfacesCompartiendo();
+        return l;
+    }
+
+    private void pintar(Registro.Lectura l, EstadoShizuku es) {
+        ultima = l;
+        boolean encendida = l.encendida();
         String datos = datosQueComparte();
-        if (ap == AP_ENCENDIENDO) tvEstado.setText("Encendiendo…");
-        else if (ap == AP_APAGANDO) tvEstado.setText("Apagando…");
+        if (l.ap == AP_ENCENDIENDO) tvEstado.setText("Encendiendo…");
+        else if (l.ap == AP_APAGANDO) tvEstado.setText("Apagando…");
         else tvEstado.setText(encendida ? "● Zona Wi-Fi ENCENDIDA" : "○ Zona Wi-Fi apagada");
         tvEstado.setTextColor(encendida ? VERDE : GRIS);
         tvDatos.setText(datos == null ? "⚠ Este teléfono no tiene internet ahora: encienda los datos móviles."
                 : "Comparte: " + datos);
         tvDatos.setTextColor(datos == null ? ROJO : GRIS);
+        tvTrafico.setVisibility(encendida && (l.rx > 0 || l.tx > 0) ? View.VISIBLE : View.GONE);
+        tvTrafico.setText("↓ Bajada " + Registro.bytes(l.tx) + "   ·   ↑ Subida " + Registro.bytes(l.rx)
+                + "\nEntre todos los equipos, desde que se encendió.");
 
         boolean listo = es == EstadoShizuku.LISTO && !ocupado;
         btEncender.setEnabled(listo);
         btEncender.setText(ocupado ? "Un momento…" : encendida ? "Apagar" : "Encender");
         fondoBoton(btEncender, !listo ? GRIS : encendida ? ROJO : VERDE);
 
-        if (encendida && es == EstadoShizuku.LISTO) buscarConectados();
-        else pintarConectados(null, encendida ? "Para ver los equipos conectados hace falta Shizuku." : "La Zona Wi-Fi está apagada.");
-
-        if (visible) ui.postDelayed(tic, 4000);
+        if (encendida && es == EstadoShizuku.LISTO) {
+            MonitorService.arrancar(this);
+            pintarConectados(l.clientes, null);
+        } else {
+            pintarConectados(null, encendida ? "Para ver los equipos conectados hace falta Shizuku." : "La Zona Wi-Fi está apagada.");
+        }
+        pintarRegistro(l);
     }
 
     private void pintarShizuku(int color, String texto, String boton) {
@@ -256,31 +291,6 @@ public class MainActivity extends Activity {
         tvShizuku.setTextColor(color);
         btShizuku.setVisibility(boton == null ? View.GONE : View.VISIBLE);
         if (boton != null) btShizuku.setText(boton);
-    }
-
-    /** Lee la tabla de vecinos de las interfaces que comparten (IP + MAC de cada equipo). */
-    private void buscarConectados() {
-        final List<String> ifaces = interfacesCompartiendo();
-        final IServicioShell s = servicio;
-        if (s == null) return;
-        fondo.execute(() -> {
-            List<String[]> equipos = new ArrayList<>();
-            try {
-                StringBuilder cmd = new StringBuilder();
-                if (ifaces.isEmpty()) cmd.append("ip neigh show");
-                else for (String f : ifaces) cmd.append("ip neigh show dev ").append(f.replaceAll("[^A-Za-z0-9_.-]", "")).append(';');
-                for (String l : s.ejecutar(cmd.toString()).split("\n")) {
-                    String[] p = l.trim().split("\\s+");
-                    if (p.length < 3 || l.contains("FAILED") || l.contains("INCOMPLETE") || !p[0].contains(".")) continue;
-                    String mac = "";
-                    for (int i = 0; i < p.length - 1; i++) if (p[i].equals("lladdr")) mac = p[i + 1];
-                    if (mac.isEmpty()) continue;
-                    if (ifaces.isEmpty() && (l.contains("rmnet") || l.contains("ccmni") || l.contains("dev wlan0 "))) continue;
-                    equipos.add(new String[]{p[0], mac});
-                }
-            } catch (Throwable ignored) { }
-            ui.post(() -> pintarConectados(equipos, null));
-        });
     }
 
     private void pintarConectados(List<String[]> equipos, String mensaje) {
@@ -292,11 +302,44 @@ public class MainActivity extends Activity {
         }
         tvConectados.setText("Equipos conectados (" + equipos.size() + ")");
         if (equipos.isEmpty()) lista.addView(texto("Todavía no se ha conectado ningún equipo.", 14, GRIS, false));
-        for (String[] e : equipos) {
-            TextView t = texto("📱 " + e[0] + "   ·   " + e[1], 15, TEXTO, false);
-            t.setPadding(0, dp(4), 0, dp(4));
+        for (final String[] e : equipos) {
+            String nombre = Registro.nombre(this, e[0]);
+            TextView t = texto("📱 " + (nombre.isEmpty() ? "Sin nombre" : nombre) + "\n     MAC " + e[0]
+                    + (e[1].isEmpty() ? "" : "   ·   IP " + e[1]), 14, TEXTO, false);
+            t.setPadding(0, dp(5), 0, dp(5));
+            t.setOnClickListener(v -> ponerNombre(e[0], nombre));
             lista.addView(t);
         }
+        lista.addView(texto("Toque un equipo para ponerle nombre.", 12, GRIS, false));
+    }
+
+    /** 1.0.2: todos los equipos que se han conectado alguna vez, por MAC. */
+    private void pintarRegistro(Registro.Lectura l) {
+        listaRegistro.removeAllViews();
+        List<Registro.Equipo> eq = Registro.lista(this, l);
+        if (eq.isEmpty()) { listaRegistro.addView(texto("Todavía no hay equipos registrados.", 14, GRIS, false)); return; }
+        java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("dd/MM/yy HH:mm", java.util.Locale.getDefault());
+        for (final Registro.Equipo e : eq) {
+            String linea = (e.conectado ? "🟢 " : "⚪ ") + (e.nombre.isEmpty() ? "Sin nombre" : e.nombre)
+                    + "\n     MAC " + e.mac + (e.ip.isEmpty() ? "" : "   ·   IP " + e.ip)
+                    + "\n     Primera vez " + f.format(new java.util.Date(e.primera))
+                    + "   ·   Última " + f.format(new java.util.Date(e.ultima))
+                    + "\n     Se ha conectado " + e.veces + (e.veces == 1 ? " vez" : " veces");
+            TextView t = texto(linea, 13, TEXTO, false);
+            t.setPadding(0, dp(6), 0, dp(6));
+            t.setOnClickListener(v -> ponerNombre(e.mac, e.nombre));
+            listaRegistro.addView(t);
+        }
+    }
+
+    private void ponerNombre(final String mac, String actual) {
+        final EditText et = new EditText(this);
+        et.setSingleLine(true);
+        et.setText(actual);
+        et.setHint("Ej.: Celular de Ana");
+        new AlertDialog.Builder(this).setTitle("Nombre del equipo").setMessage("MAC " + mac).setView(et)
+                .setPositiveButton("Guardar", (d, w) -> { Registro.nombrar(this, mac, et.getText().toString()); refrescar(); })
+                .setNegativeButton("Cancelar", null).show();
     }
 
     // ───────────────────────────── acciones ─────────────────────────────
@@ -304,7 +347,7 @@ public class MainActivity extends Activity {
     private void encenderApagar() {
         final IServicioShell s = servicio;
         if (s == null || ocupado) return;
-        final boolean encendida = estadoAp() == AP_ENCENDIDA;
+        final boolean encendida = ultima != null ? ultima.encendida() : estadoAp() == AP_ENCENDIDA;
         final String nombre = etNombre.getText().toString().trim();
         final String clave = etClave.getText().toString();
         if (!encendida) {
@@ -321,7 +364,10 @@ public class MainActivity extends Activity {
             final String res = r;
             ui.post(() -> {
                 ocupado = false;
-                if ("OK".equals(res)) aviso(encendida ? "Zona Wi-Fi apagada" : "Zona Wi-Fi encendida: «" + nombre + "»");
+                if ("OK".equals(res)) {
+                    aviso(encendida ? "Zona Wi-Fi apagada" : "Zona Wi-Fi encendida: «" + nombre + "»");
+                    if (!encendida) MonitorService.arrancar(this);
+                }
                 else mostrar("No se pudo", res + "\n\nSi sigue fallando, toque «Diagnóstico» y mándele el texto a soporte.");
                 refrescar();
             });
@@ -420,7 +466,10 @@ public class MainActivity extends Activity {
         c3.addView(tvEstado);
         tvDatos = texto("", 13, GRIS, false);
         c3.addView(tvDatos);
-        btEncender = boton("Encender", VERDE);
+        tvTrafico = texto("", 14, AZUL, true);
+        tvTrafico.setVisibility(View.GONE);
+        c3.addView(tvTrafico);
+                btEncender = boton("Encender", VERDE);
         btEncender.setTextSize(18);
         btEncender.setMinHeight(dp(56));
         btEncender.setOnClickListener(v -> encenderApagar());
@@ -434,6 +483,21 @@ public class MainActivity extends Activity {
         lista.setOrientation(LinearLayout.VERTICAL);
         lista.setPadding(0, dp(6), 0, 0);
         c4.addView(lista);
+
+        // 5) Registro de equipos (1.0.2)
+        LinearLayout c5 = tarjeta(raiz);
+        c5.addView(texto("Registro de equipos", 16, TEXTO, true));
+        c5.addView(texto("Todos los que se han conectado, por su MAC. Se anota también con la app cerrada mientras la Zona Wi-Fi esté encendida.", 12, GRIS, false));
+        listaRegistro = new LinearLayout(this);
+        listaRegistro.setOrientation(LinearLayout.VERTICAL);
+        listaRegistro.setPadding(0, dp(6), 0, 0);
+        c5.addView(listaRegistro);
+        Button borrar = boton("Borrar registro", GRIS);
+        borrar.setOnClickListener(v -> new AlertDialog.Builder(this).setTitle("Borrar registro")
+                .setMessage("Se borran todos los equipos anotados y sus nombres.")
+                .setPositiveButton("Borrar", (d, w) -> { Registro.borrar(this); refrescar(); })
+                .setNegativeButton("Cancelar", null).show());
+        c5.addView(borrar);
 
         // Pie
         LinearLayout pie = new LinearLayout(this);

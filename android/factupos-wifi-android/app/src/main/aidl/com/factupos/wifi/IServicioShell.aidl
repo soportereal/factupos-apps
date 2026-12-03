@@ -16,4 +16,8 @@ interface IServicioShell {
 
     // Datos para el botón Diagnóstico.
     String diagnostico() = 4;
+
+    // 1.0.2: el estado leído del sistema (el Honor no manda el aviso «pegajoso»): JSON con
+    // ap (13 = encendida), ifaces, rx/tx (bytes de la Zona Wi-Fi) y clientes [{mac, ip}].
+    String estado() = 5;
 }

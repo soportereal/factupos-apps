@@ -11,7 +11,15 @@ import java.io.InputStream;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -108,8 +116,108 @@ public class ServicioShell extends IServicioShell.Stub {
         } catch (Throwable t) { s.append("ERROR: ").append(causa(t)).append('\n'); }
         s.append("\n── Interfaces ──\n").append(ejecutar("ip -o -4 addr show"));
         s.append("\n── Vecinos ──\n").append(ejecutar("ip neigh show"));
+        s.append("\n── Estado leído ──\n").append(estado()).append('\n');
+        s.append("\n── Clientes según la Wi-Fi ──\n").append(recortar(ejecutar("dumpsys wifi | grep -i -E 'client|station|softap' | head -40"), 3000));
+        s.append("\n── Préstamos DHCP ──\n").append(recortar(ejecutar("dumpsys network_stack | grep -i -E 'lease|hostname|dhcp' | head -30"), 2000));
         s.append("\n── Compartir internet (dumpsys) ──\n").append(recortar(ejecutar("dumpsys tethering"), 3500));
         return s.toString();
+    }
+
+    // ───────────────────────────── estado (1.0.2) ─────────────────────────────
+
+    static final Pattern MAC = Pattern.compile("([0-9a-fA-F]{2}(?::[0-9a-fA-F]{2}){5})");
+
+    /**
+     * Lo que la pantalla necesita, leído del sistema y no de los avisos de Android (el Honor no los manda «pegajosos»):
+     *   ap      = estado de la Zona Wi-Fi (IWifiManager.getWifiApEnabledState; 13 = encendida)
+     *   ifaces  = interfaces que están compartiendo (dumpsys tethering «TetheredState»; si no, por el nombre)
+     *   rx / tx = bytes que pasaron por esas interfaces: rx = lo que SUBIERON los equipos, tx = lo que BAJARON
+     *   clientes= [{mac, ip}]: la lista de la Wi-Fi (mConnectedClient… de dumpsys wifi) manda; la IP sale de ip neigh
+     */
+    @Override
+    public String estado() {
+        JSONObject o = new JSONObject();
+        try {
+            int ap = -1;
+            try {
+                Object wifi = servicio("wifi", "android.net.wifi.IWifiManager");
+                Method m = metodo(wifi, "getWifiApEnabledState");
+                ap = (Integer) m.invoke(wifi, argumentos(m, null, null));
+            } catch (Throwable ignored) { }
+            o.put("ap", ap);
+
+            LinkedHashSet<String> ifs = interfaces();
+            JSONArray ai = new JSONArray();
+            long rx = 0, tx = 0;
+            for (String f : ifs) {
+                ai.put(f);
+                rx += numero("/sys/class/net/" + f + "/statistics/rx_bytes");
+                tx += numero("/sys/class/net/" + f + "/statistics/tx_bytes");
+            }
+            o.put("ifaces", ai);
+            o.put("rx", rx);
+            o.put("tx", tx);
+
+            // IP de cada MAC (tabla de vecinos de las interfaces que comparten)
+            Map<String, String> ipDe = new LinkedHashMap<>();
+            Map<String, String> estadoDe = new LinkedHashMap<>();
+            StringBuilder cmd = new StringBuilder();
+            if (ifs.isEmpty()) cmd.append("ip neigh show");
+            else for (String f : ifs) cmd.append("ip neigh show dev ").append(f).append(';');
+            for (String l : ejecutar(cmd.toString()).split("\n")) {
+                String[] p = l.trim().split("\\s+");
+                if (p.length < 3 || !p[0].contains(".") || l.contains("FAILED") || l.contains("INCOMPLETE")) continue;
+                if (ifs.isEmpty() && (l.contains("rmnet") || l.contains("ccmni") || l.contains("dev wlan0 "))) continue;
+                Matcher mm = MAC.matcher(l);
+                if (!mm.find()) continue;
+                String mac = mm.group(1).toLowerCase();
+                ipDe.put(mac, p[0]);
+                estadoDe.put(mac, p[p.length - 1]);
+            }
+
+            // Los que la Wi-Fi dice que están conectados AHORA
+            LinkedHashSet<String> wifiMacs = new LinkedHashSet<>();
+            for (String l : ejecutar("dumpsys wifi | grep mConnectedClient").split("\n")) {
+                if (!l.contains("mConnectedClient")) continue;
+                Matcher mm = MAC.matcher(l);
+                while (mm.find()) wifiMacs.add(mm.group(1).toLowerCase());
+            }
+            o.put("fuente", wifiMacs.isEmpty() ? "vecinos" : "wifi");
+
+            JSONArray cl = new JSONArray();
+            if (!wifiMacs.isEmpty()) {
+                for (String mac : wifiMacs) cl.put(new JSONObject().put("mac", mac).put("ip", ipDe.containsKey(mac) ? ipDe.get(mac) : ""));
+            } else {
+                for (Map.Entry<String, String> e : ipDe.entrySet())
+                    cl.put(new JSONObject().put("mac", e.getKey()).put("ip", e.getValue()).put("vecino", estadoDe.get(e.getKey())));
+            }
+            o.put("clientes", cl);
+        } catch (Throwable t) {
+            try { o.put("error", causa(t)); } catch (Exception ignored) { }
+        }
+        return o.toString();
+    }
+
+    /** Las interfaces que comparten: primero lo que dice el servicio de compartir internet, si no, por el nombre. */
+    private LinkedHashSet<String> interfaces() {
+        LinkedHashSet<String> ifs = new LinkedHashSet<>();
+        Pattern tet = Pattern.compile("^\\s*([A-Za-z0-9_.-]+) - TetheredState");
+        for (String l : ejecutar("dumpsys tethering | grep TetheredState").split("\n")) {
+            Matcher x = tet.matcher(l);
+            if (x.find()) ifs.add(x.group(1));
+        }
+        if (ifs.isEmpty()) {
+            Pattern ip = Pattern.compile("^\\d+:\\s+([A-Za-z0-9_.-]+)\\s+inet\\s");
+            for (String l : ejecutar("ip -o -4 addr show").split("\n")) {
+                Matcher x = ip.matcher(l);
+                if (x.find() && x.group(1).matches("(ap|swlan|softap|wlan[1-9]|wigig).*")) ifs.add(x.group(1));
+            }
+        }
+        return ifs;
+    }
+
+    private long numero(String archivo) {
+        try { return Long.parseLong(ejecutar("cat " + archivo).trim()); } catch (Throwable t) { return 0; }
     }
 
     // ───────────────────────────── nombre y clave ─────────────────────────────
