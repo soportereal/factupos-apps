@@ -511,7 +511,7 @@ public class MainActivity extends Activity {
         cab.setOrientation(LinearLayout.VERTICAL);
         cab.setBackgroundColor(AZUL);
         cab.setPadding(dp(20), dp(18), dp(20), dp(18));
-        cab.addView(texto("FactuPOS Wi-Fi", 22, 0xFFFFFFFF, true));
+        cab.addView(texto("FactuPOS Wi-Fi  v" + version(), 22, 0xFFFFFFFF, true));
         cab.addView(texto("Comparte el internet de este teléfono por Wi-Fi", 14, 0xFFDBEAFE, false));
         raiz.addView(cab);
 
