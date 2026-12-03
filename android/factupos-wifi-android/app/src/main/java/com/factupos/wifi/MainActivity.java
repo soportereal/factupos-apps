@@ -280,7 +280,7 @@ public class MainActivity extends Activity {
                 + "\nPedidos de otros equipos: " + px.recibidas.get()
                 + (px.recibidas.get() == 0 ? "  (ningún equipo ha llegado todavía al proxy)"
                    : "  · último: " + px.ultimoEquipo + ", hace " + Math.max(0, (System.currentTimeMillis() - px.ultimaVez) / 1000) + " s"));
-        String ipZona = ipDeLaZona(l.ifaces);
+        String ipZona = l.ipZona != null && !l.ipZona.isEmpty() ? l.ipZona : ipDeLaZona(l.ifaces);
         String modo = prefs().getString("modo", "");
         tvProxy.setText(!encendida ? "Al encender la Zona Wi-Fi, acá sale lo que hay que anotar en cada equipo."
                 : (px.corriendo() ? "✓ Proxy andando" : "✗ El proxy no arrancó" + (px.error != null ? ": " + px.error : ""))
@@ -288,7 +288,7 @@ public class MainActivity extends Activity {
                 + "\n   Servidor:  " + (ipZona == null ? "(la IP del router de esta red)" : ipZona)
                 + "\n   Puerto:    " + ProxyServer.PUERTO
                 + "\n\nO en AUTOMÁTICO, con la dirección (URL):"
-                + "\n   http://" + (ipZona == null ? ServicioShell.IP_FIJA : ipZona) + ":" + ProxyServer.PUERTO + "/proxy.pac"
+                + "\n   http://" + (ipZona == null ? "(IP del teléfono)" : ipZona) + ":" + ProxyServer.PUERTO + "/proxy.pac"
                 + "\n\niPhone: Ajustes › Wi-Fi › (i) de la red › Configurar proxy › Manual (o Automático + URL)."
                 + "\nAndroid: Wi-Fi › mantener la red › Modificar › Opciones avanzadas › Proxy › Manual (o Configuración automática + URL)."
                 + (modo.contains("LOCAL") ? "\n\n🔒 Sin el proxy anotado no hay internet: todo pasa por esta app."
@@ -317,11 +317,6 @@ public class MainActivity extends Activity {
                 if (ni == null) continue;
                 for (java.net.InterfaceAddress a : ni.getInterfaceAddresses())
                     if (a.getAddress() instanceof java.net.Inet4Address) return a.getAddress().getHostAddress();
-            }
-            java.util.Enumeration<java.net.NetworkInterface> todas = java.net.NetworkInterface.getNetworkInterfaces();
-            while (todas != null && todas.hasMoreElements()) {
-                for (java.net.InterfaceAddress a : todas.nextElement().getInterfaceAddresses())
-                    if (ServicioShell.IP_FIJA.equals(a.getAddress().getHostAddress())) return ServicioShell.IP_FIJA;
             }
         } catch (Throwable ignored) { }
         return null;
@@ -447,7 +442,7 @@ public class MainActivity extends Activity {
      * 1.1.2 (#4129): ¿la app sale a internet? ¿el proxy contesta por la IP de la Zona y llega afuera?
      * Separa «el teléfono le bloquea internet a la app» de «el iPhone no llega al proxy».
      */
-    private String pruebaProxy() {
+    private String pruebaProxy(String ipZona) {
         StringBuilder r = new StringBuilder("── Prueba del proxy ──\n");
         try {
             java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(Actualizar.URL_CATALOGO).openConnection();
@@ -456,7 +451,7 @@ public class MainActivity extends Activity {
             c.disconnect();
         } catch (Throwable t) { r.append("Internet de la app: FALLA (").append(t.getMessage()).append(")"); }
         r.append("\n");
-        for (String ip : new String[]{"127.0.0.1", ServicioShell.IP_FIJA}) {
+        for (String ip : ipZona == null || ipZona.isEmpty() ? new String[]{"127.0.0.1"} : new String[]{"127.0.0.1", ipZona}) {
             try (java.net.Socket k = new java.net.Socket()) {
                 k.connect(new java.net.InetSocketAddress(ip, ProxyServer.PUERTO), 5000);
                 k.setSoTimeout(15000);
@@ -482,7 +477,9 @@ public class MainActivity extends Activity {
         fondo.execute(() -> {
             String d;
             try { d = s.diagnostico(); } catch (Throwable t) { d = "ERROR: " + t.getMessage(); }
-            d = "FactuPOS Wi-Fi " + version() + "\n" + pruebaProxy() + "\nEstado Zona Wi-Fi: " + estadoAp() + " · compartiendo por: " + interfacesCompartiendo() + "\n" + d;
+            String ipZona = null;
+            try { ipZona = Registro.Lectura.de(s.estado()).ipZona; } catch (Throwable ignored) { }
+            d = "FactuPOS Wi-Fi " + version() + "\nIP de la Zona (servidor del proxy): " + ipZona + "\n" + pruebaProxy(ipZona) + "\nEstado Zona Wi-Fi: " + estadoAp() + " · compartiendo por: " + interfacesCompartiendo() + "\n" + d;
             final String texto = d;
             ui.post(() -> mostrar("Diagnóstico", texto));
         });
