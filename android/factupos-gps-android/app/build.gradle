@@ -1,0 +1,31 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.factupos.gps'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "com.factupos.gps"
+        minSdk 26
+        targetSdk 35
+        versionCode 11
+        versionName "1.4.3"
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+}
+
+dependencies {
+    // #4005 — sin dependencias externas (como FactuPOS SMS): LocationManager, SQLite, HttpURLConnection y UI en código.
+}

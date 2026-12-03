@@ -92,6 +92,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        Actualizar.marcarAbierta(this, true);              // #4129: si se actualiza estando abierta, se vuelve a abrir
+        if (Actualizar.exigir(this)) return;               // #4129: requisito — sin permiso para actualizarse sola no se usa
         visible = true;
         Actualizar.revisar(this, true);
         conectarServicio();
@@ -100,6 +102,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
+        Actualizar.marcarAbierta(this, false);
         visible = false;
         ui.removeCallbacks(tic);
         super.onPause();

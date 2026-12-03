@@ -41,6 +41,7 @@ public class Actualizar {
     static final String ID = "wifi";
     static final long CADA_MS = 6L * 60 * 60 * 1000;
     static final String CANAL = "actualizar";
+    static final int ICONO = R.drawable.ic_wifi, AVISO_ABRIR = 4131;
     private static volatile boolean trabajando = false;
 
     private static SharedPreferences p(Context c) { return c.getSharedPreferences("actualizar", Context.MODE_PRIVATE); }
@@ -152,6 +153,59 @@ public class Actualizar {
                     .setContentText("Toque para actualizar")
                     .setContentIntent(abrir).setAutoCancel(true).build();
             nm.notify(4129, n);
+        }
+    }
+
+    // ───────────── Requisito + volver a abrirse (dueño, 3-dic-2026, #4129) ─────────────
+
+    /** «Mostrar sobre otras apps»: sin esto Android no deja que la app se abra sola desde segundo plano. */
+    static boolean puedeAbrirseSola(Context c) {
+        return android.provider.Settings.canDrawOverlays(c);
+    }
+
+    /** Los dos permisos que pide la pantalla Requisitos. */
+    static boolean requisitosListos(Context c) {
+        return puedeInstalar(c) && puedeAbrirseSola(c);
+    }
+
+    /** Desde onResume de cada pantalla: si falta un permiso, tapa la app con la pantalla Requisitos. */
+    static boolean exigir(android.app.Activity a) {
+        if (requisitosListos(a)) return false;
+        a.startActivity(new Intent(a, Requisitos.class));
+        return true;
+    }
+
+    /**
+     * true en onResume, false en onPause. Al actualizarse, Android MATA el proceso sin pasar por onPause: si estaba
+     * abierta, queda en true y alActualizarse() la vuelve a abrir.
+     */
+    static void marcarAbierta(Context c, boolean abierta) {
+        p(c).edit().putBoolean("abierta", abierta).commit();
+    }
+
+    /** Lo llama el receptor de MY_PACKAGE_REPLACED: la vuelve a abrir si estaba abierta (o deja un aviso para tocar). */
+    static void alActualizarse(Context ctx) {
+        Context c = ctx.getApplicationContext();
+        if (!p(c).getBoolean("abierta", false)) return;
+        Intent abrir = c.getPackageManager().getLaunchIntentForPackage(c.getPackageName());
+        if (abrir == null) return;
+        abrir.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        if (puedeAbrirseSola(c)) {
+            try { c.startActivity(abrir); return; } catch (Exception ignored) { }
+        }
+        NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+        nm.createNotificationChannel(new NotificationChannel(CANAL, "Versión nueva", NotificationManager.IMPORTANCE_HIGH));
+        PendingIntent pi = PendingIntent.getActivity(c, 2, abrir, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        nm.notify(AVISO_ABRIR, new Notification.Builder(c, CANAL).setSmallIcon(ICONO)
+                .setContentTitle("FactuPOS Wi-Fi se actualizó").setContentText("Toque para abrirla de nuevo")
+                .setContentIntent(pi).setAutoCancel(true).build());
+    }
+
+    /** Receptor de MY_PACKAGE_REPLACED (en el manifiesto de la versión catálogo). */
+    public static class Reabrir extends BroadcastReceiver {
+        @Override
+        public void onReceive(Context c, Intent i) {
+            if (Intent.ACTION_MY_PACKAGE_REPLACED.equals(i.getAction())) alActualizarse(c);
         }
     }
 

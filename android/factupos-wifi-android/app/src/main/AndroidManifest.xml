@@ -13,6 +13,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <!-- Se actualiza sola, igual que FactuPOS GPS -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Volver a abrirse sola después de actualizarse (Android no deja abrir pantallas desde segundo plano sin esto) -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
 
     <!-- Para ver si Shizuku está instalado (Android 11+ esconde los demás paquetes) -->
@@ -52,6 +54,21 @@
             android:name=".MonitorService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
+
+        <!-- Requisito: los permisos para actualizarse sola y volver a abrirse (#4129) -->
+        <activity
+            android:name=".Requisitos"
+            android:exported="false"
+            android:launchMode="singleTop" />
+
+        <!-- Al actualizarse: si estaba abierta, se vuelve a abrir (#4129) -->
+        <receiver
+            android:name=".Actualizar$Reabrir"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <receiver
             android:name=".Actualizar$Resultado"
