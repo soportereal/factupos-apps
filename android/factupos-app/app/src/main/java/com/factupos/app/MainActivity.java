@@ -88,6 +88,14 @@ public class MainActivity extends AppCompatActivity {
         registrarLanzadores();
         configurarWeb();
 
+        if (savedInstanceState == null) {
+            // Dueño 3-dic-2026 (#4129): toda app muestra su versión; esta no tiene encabezado → aviso al abrir.
+            try {
+                String v = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+                Toast.makeText(this, "FactuPOS v" + v, Toast.LENGTH_SHORT).show();
+            } catch (Exception ignored) { }
+        }
+
         if (savedInstanceState != null) {
             web.restoreState(savedInstanceState);
         } else if (hayInternet()) {
