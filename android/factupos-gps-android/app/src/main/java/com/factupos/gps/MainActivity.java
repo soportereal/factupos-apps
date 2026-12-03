@@ -99,7 +99,9 @@ public class MainActivity extends Activity {
         logo.setImageResource(R.drawable.logo_factupos);
         logo.setAdjustViewBounds(true);
         h.addView(logo, new LinearLayout.LayoutParams(dp(110), dp(36)));
-        TextView t = texto("GPS", 20, Color.WHITE, true);
+        String ver = "";
+        try { ver = "  v" + getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception ignored) { }
+        TextView t = texto("GPS" + ver, 20, Color.WHITE, true);   // dueño 3-dic (#4129): la versión al lado del título
         t.setPadding(dp(10), 0, 0, 0);
         h.addView(t);
         raiz.addView(h);
