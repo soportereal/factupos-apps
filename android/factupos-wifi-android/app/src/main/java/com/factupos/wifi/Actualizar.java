@@ -1,0 +1,167 @@
+package com.factupos.wifi;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageInstaller;
+import android.net.Uri;
+import android.os.Build;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+
+/**
+ * Se actualiza SOLA (#4005, igual en FactuPOS Wi-Fi #4129). Dueño (27-nov-2026): «la aplicación debería actualizarse automáticamente si hay una versión
+ * nueva… sin intervención del usuario».
+ *
+ *  · Pregunta en el catálogo de FactuPOS Apps (que lee la versión del propio APK publicado) cada 6 h y al abrir la app.
+ *  · Si hay una más nueva, la baja y se la pasa al instalador de Android con USER_ACTION_NOT_REQUIRED: desde Android 12
+ *    una app que se actualiza A SÍ MISMA no pide confirmación, si tiene «Instalar apps desconocidas» (se da UNA vez,
+ *    botón amarillo en la app) y el permiso UPDATE_PACKAGES_WITHOUT_USER_ACTION (en el manifiesto).
+ *  · Si Android igual pide confirmar (Android viejo o permiso sin dar), deja un aviso en la barra para tocar y actualizar.
+ */
+public class Actualizar {
+
+    static final String URL_CATALOGO = "https://soportereal.com/descarga/catalogo_android.php";
+    static final String ID = "wifi";
+    static final long CADA_MS = 6L * 60 * 60 * 1000;
+    static final String CANAL = "actualizar";
+    private static volatile boolean trabajando = false;
+
+    private static SharedPreferences p(Context c) { return c.getSharedPreferences("actualizar", Context.MODE_PRIVATE); }
+
+    /** ¿Android ya deja que esta app instale? (Instalar apps desconocidas, una vez a mano). */
+    static boolean puedeInstalar(Context c) {
+        return c.getPackageManager().canRequestPackageInstalls();
+    }
+
+    static Intent pantallaPermiso(Context c) {
+        return new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + c.getPackageName()));
+    }
+
+    /** Revisa si toca (o ya, con forzar) en un hilo de fondo. */
+    static void revisar(final Context ctx, boolean forzar) {
+        final Context c = ctx.getApplicationContext();
+        long ultima = p(c).getLong("ultima", 0);
+        if (trabajando || (!forzar && System.currentTimeMillis() - ultima < CADA_MS)) return;
+        trabajando = true;
+        new Thread(() -> {
+            try {
+                p(c).edit().putLong("ultima", System.currentTimeMillis()).apply();
+                JSONObject app = publicada();
+                if (app == null) return;
+                if (app.optLong("versionCode", 0) <= instalada(c)) return;
+                String url = app.optString("url", "");
+                if (!url.startsWith("https://")) return;
+                instalar(c, url);
+            } catch (Exception ignored) {
+            } finally {
+                trabajando = false;
+            }
+        }).start();
+    }
+
+    static long instalada(Context c) {
+        try {
+            PackageInfo pi = c.getPackageManager().getPackageInfo(c.getPackageName(), 0);
+            return Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode;
+        } catch (Exception e) { return Long.MAX_VALUE; }
+    }
+
+    /** La ficha de FactuPOS Wi-Fi en el catálogo de FactuPOS Apps; null si no se pudo preguntar. */
+    private static JSONObject publicada() {
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) new URL(URL_CATALOGO + "?t=" + System.currentTimeMillis()).openConnection();
+            c.setConnectTimeout(12000);
+            c.setReadTimeout(20000);
+            c.setUseCaches(false);
+            if (c.getResponseCode() != 200) return null;
+            JSONArray apps = new JSONObject(leer(c.getInputStream())).optJSONArray("apps");
+            if (apps == null) return null;
+            for (int i = 0; i < apps.length(); i++) if (ID.equals(apps.getJSONObject(i).optString("id"))) return apps.getJSONObject(i);
+            return null;
+        } catch (Exception e) {
+            return null;
+        } finally {
+            if (c != null) c.disconnect();
+        }
+    }
+
+    private static void instalar(Context c, String url) throws Exception {
+        File apk = new File(c.getCacheDir(), "FactuPOS-WiFi-nueva.apk");
+        HttpURLConnection conn = (HttpURLConnection) new URL(url + "?t=" + System.currentTimeMillis()).openConnection();
+        try {
+            conn.setConnectTimeout(15000);
+            conn.setReadTimeout(90000);
+            conn.setUseCaches(false);
+            if (conn.getResponseCode() != 200) return;
+            try (InputStream in = conn.getInputStream(); OutputStream out = new FileOutputStream(apk)) { copiar(in, out); }
+        } finally {
+            conn.disconnect();
+        }
+        try {
+            PackageInstaller pi = c.getPackageManager().getPackageInstaller();
+            PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+            params.setAppPackageName(c.getPackageName());
+            if (Build.VERSION.SDK_INT >= 31) params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED);
+            int id = pi.createSession(params);
+            try (PackageInstaller.Session s = pi.openSession(id)) {
+                try (InputStream in = new FileInputStream(apk); OutputStream out = s.openWrite("app.apk", 0, apk.length())) {
+                    copiar(in, out);
+                    s.fsync(out);
+                }
+                PendingIntent pend = PendingIntent.getBroadcast(c, id, new Intent(c, Resultado.class),
+                        PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE);
+                s.commit(pend.getIntentSender());
+            }
+        } finally {
+            apk.delete();
+        }
+    }
+
+    /** Lo que contesta el instalador: si igual pide confirmación, se deja un aviso en la barra para tocarlo. */
+    public static class Resultado extends BroadcastReceiver {
+        @Override
+        public void onReceive(Context c, Intent intent) {
+            int estado = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
+            if (estado != PackageInstaller.STATUS_PENDING_USER_ACTION) return;   // SUCCESS: ya quedó; el resto: se reintenta en 6 h
+            Intent confirmar = intent.getParcelableExtra(Intent.EXTRA_INTENT);
+            if (confirmar == null) return;
+            confirmar.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+            nm.createNotificationChannel(new NotificationChannel(CANAL, "Versión nueva", NotificationManager.IMPORTANCE_DEFAULT));
+            PendingIntent abrir = PendingIntent.getActivity(c, 1, confirmar, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+            Notification n = new Notification.Builder(c, CANAL).setSmallIcon(R.drawable.ic_wifi)
+                    .setContentTitle("FactuPOS Wi-Fi: versión nueva")
+                    .setContentText("Toque para actualizar")
+                    .setContentIntent(abrir).setAutoCancel(true).build();
+            nm.notify(4129, n);
+        }
+    }
+
+    private static void copiar(InputStream in, OutputStream out) throws Exception {
+        byte[] b = new byte[16384];
+        int n;
+        while ((n = in.read(b)) > 0) out.write(b, 0, n);
+    }
+
+    private static String leer(InputStream in) throws Exception {
+        try (InputStream i = in; ByteArrayOutputStream o = new ByteArrayOutputStream()) { copiar(i, o); return o.toString("UTF-8"); }
+    }
+}

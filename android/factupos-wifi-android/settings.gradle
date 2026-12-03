@@ -1,0 +1,2 @@
+rootProject.name = 'FactuposWiFi'
+include ':app'
