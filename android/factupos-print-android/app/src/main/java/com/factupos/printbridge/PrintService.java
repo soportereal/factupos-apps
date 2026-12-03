@@ -209,10 +209,25 @@ public class PrintService extends Service {
         }
     }
 
+    private boolean revisandoVersion = false;
+
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         createNotificationChannel();
         startForeground(NOTIFICATION_ID, buildNotification());
+
+        // #4129: con la app cerrada, revisa cada hora si hay versión nueva (Actualizar deja pasar una vez cada 6 h).
+        // En la versión tienda no hace nada.
+        if (!revisandoVersion) {
+            revisandoVersion = true;
+            final android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
+            h.post(new Runnable() {
+                @Override public void run() {
+                    Actualizar.revisar(PrintService.this, false);
+                    h.postDelayed(this, 60L * 60 * 1000);
+                }
+            });
+        }
 
         if (httpServer == null) {
             try {

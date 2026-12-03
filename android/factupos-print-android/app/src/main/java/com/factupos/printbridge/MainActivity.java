@@ -164,6 +164,7 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onPause() {
         super.onPause();
+        Actualizar.marcarAbierta(this, false);
         logHandler.removeCallbacks(logRefreshRunnable);
         try { unregisterReceiver(usbPermissionReceiver); } catch (Exception ignored) {}
     }
@@ -191,6 +192,9 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        Actualizar.marcarAbierta(this, true);              // #4129: si se actualiza estando abierta, se vuelve a abrir
+        if (Actualizar.exigir(this)) return;               // #4129: requisito (solo versión catálogo)
+        Actualizar.revisar(this, true);                    // #4129: ¿hay versión nueva? (versión tienda: no hace nada)
         actualizarUI();
         cargarImpresoras();
         actualizarResumenColas();

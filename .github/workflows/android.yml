@@ -85,11 +85,13 @@ jobs:
       - name: Renombrar APK
         working-directory: ${{ matrix.dir }}
         run: |
-          if [ "${{ steps.ks.outputs.have }}" = "true" ]; then
-            cp app/build/outputs/apk/release/app-release.apk "${{ matrix.apk }}"
-          else
-            cp app/build/outputs/apk/debug/app-debug.apk "${{ matrix.apk }}"
-          fi
+          # #4129: Print tiene dos versiones (catalogo / tienda). El APK que se publica en FactuPOS Apps es el de
+          # «catalogo» (se actualiza sola); la de «tienda» va a la Play Store como .aab. Las apps sin versiones siguen igual.
+          T=debug; [ "${{ steps.ks.outputs.have }}" = "true" ] && T=release
+          SRC=$(ls app/build/outputs/apk/catalogo/$T/*.apk 2>/dev/null | head -1)
+          [ -z "$SRC" ] && SRC=$(ls app/build/outputs/apk/$T/*.apk | head -1)
+          echo "APK: $SRC"
+          cp "$SRC" "${{ matrix.apk }}"
           ls -la "${{ matrix.apk }}"
 
       - name: Mostrar firma del APK

@@ -10,8 +10,8 @@ android {
         applicationId "com.factupos.printbridge"
         minSdk 21
         targetSdk 34
-        versionCode 57
-        versionName "3.9.7"
+        versionCode 58
+        versionName "3.9.8"
 
         // Fecha de compilación inyectada en BuildConfig
         buildConfigField "String", "BUILD_DATE", "\"${new Date().format('yyyy-MM-dd HH:mm')}\""
@@ -47,6 +47,14 @@ android {
                 signingConfig signingConfigs.release
             }
         }
+    }
+
+    // #4129: DOS versiones del mismo código. «catalogo» = el APK de FactuPOS Apps, se actualiza sola (src/catalogo).
+    // «tienda» = el .aab de la Play Store, SIN actualizador (Google lo prohíbe; la actualiza la tienda) (src/tienda).
+    flavorDimensions "canal"
+    productFlavors {
+        catalogo { dimension "canal" }
+        tienda { dimension "canal" }
     }
 
     buildFeatures {
