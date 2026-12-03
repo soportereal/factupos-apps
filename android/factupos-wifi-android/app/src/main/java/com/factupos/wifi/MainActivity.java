@@ -69,7 +69,7 @@ public class MainActivity extends Activity {
     private TextView tvShizuku, tvEstado, tvConectados, tvDatos, tvTrafico;
     private LinearLayout listaRegistro;
     private volatile Registro.Lectura ultima;      // 1.0.2: lo último leído del sistema por Shizuku
-    private Button btShizuku, btEncender;
+    private Button btShizuku, btEncender, btActualizar;   // 1.0.3: permiso para actualizarse sola
     private EditText etNombre, etClave;
     private LinearLayout lista;
 
@@ -232,6 +232,8 @@ public class MainActivity extends Activity {
             default:
                 pintarShizuku(VERDE, "✓ Shizuku listo", null);
         }
+
+        btActualizar.setVisibility(Actualizar.puedeInstalar(this) ? View.GONE : View.VISIBLE);
 
         final IServicioShell s = servicio;
         if (s != null && es == EstadoShizuku.LISTO) {
@@ -434,6 +436,13 @@ public class MainActivity extends Activity {
         btShizuku = boton("", AZUL);
         btShizuku.setOnClickListener(v -> accionShizuku());
         c1.addView(btShizuku);
+
+        // 1.0.3: el permiso para que se actualice SOLA (igual que FactuPOS GPS). Se ve solo mientras falte.
+        btActualizar = boton("⚠ Permitir que se actualice sola", AMBAR);
+        btActualizar.setOnClickListener(v -> {
+            try { startActivity(Actualizar.pantallaPermiso(this)); } catch (Exception e) { aviso("Ajustes › Apps › FactuPOS Wi-Fi › Instalar apps desconocidas"); }
+        });
+        c1.addView(btActualizar);
 
         // 2) Nombre y clave
         LinearLayout c2 = tarjeta(raiz);

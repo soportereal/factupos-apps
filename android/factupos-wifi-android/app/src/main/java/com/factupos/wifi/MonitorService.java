@@ -75,6 +75,7 @@ public class MonitorService extends Service {
             boolean vivo = false;
             try { vivo = Shizuku.pingBinder(); } catch (Throwable ignored) { }
             if (!vivo) { stopSelf(); return; }
+            Actualizar.revisar(MonitorService.this, false);   // 1.0.3: también con la app cerrada (cada 6 h)
             IServicioShell s = servicio;
             if (s == null) {
                 try { Shizuku.bindUserService(args, conexion); } catch (Throwable ignored) { }
