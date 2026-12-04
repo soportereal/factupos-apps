@@ -216,7 +216,7 @@ public class PrintService extends Service {
         createNotificationChannel();
         startForeground(NOTIFICATION_ID, buildNotification());
 
-        // #4129: con la app cerrada, revisa cada hora si hay versión nueva (Actualizar deja pasar una vez cada 6 h).
+        // #4129: con la app cerrada, revisa cada hora si hay versión nueva (#4163: y la baja en esa misma vuelta).
         // En la versión tienda no hace nada.
         if (!revisandoVersion) {
             revisandoVersion = true;

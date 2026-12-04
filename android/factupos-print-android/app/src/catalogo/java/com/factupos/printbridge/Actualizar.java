@@ -30,7 +30,7 @@ import java.net.URL;
  * guardas para Android viejo (minSdk 21). Requisito y reabrir: #4129. Se actualiza SOLA (#4005). Dueño (27-nov-2026): «la aplicación debería actualizarse automáticamente si hay una versión
  * nueva… sin intervención del usuario».
  *
- *  · Pregunta en el catálogo de FactuPOS Apps (que lee la versión del propio APK publicado) cada 6 h y al abrir la app.
+ *  · Pregunta en el catálogo de FactuPOS Apps (que lee la versión del propio APK publicado) cada hora y al abrir la app (#4163; antes cada 6 h).
  *  · Si hay una más nueva, la baja y se la pasa al instalador de Android con USER_ACTION_NOT_REQUIRED: desde Android 12
  *    una app que se actualiza A SÍ MISMA no pide confirmación, si tiene «Instalar apps desconocidas» (se da UNA vez,
  *    botón amarillo en la app) y el permiso UPDATE_PACKAGES_WITHOUT_USER_ACTION (en el manifiesto).
@@ -41,7 +41,7 @@ public class Actualizar {
 
     static final String URL_CATALOGO = "https://soportereal.com/descarga/catalogo_android.php";
     static final String ID = "print";
-    static final long CADA_MS = 6L * 60 * 60 * 1000;
+    static final long CADA_MS = 60L * 60 * 1000;   // #4163: 1 h (antes 6 h): la versión nueva llega antes
     static final String CANAL = "actualizar";
     static final int ICONO = android.R.drawable.stat_sys_download_done, AVISO_ABRIR = 4009;
     private static volatile boolean trabajando = false;
@@ -80,6 +80,48 @@ public class Actualizar {
         }).start();
     }
 
+    /** Lo que el botón le va contando a la pantalla. */
+    interface Aviso { void decir(String texto); }
+
+    /**
+     * Botón «Buscar actualización» (#4163): antes abría la página de descargas en el navegador. Ahora revisa YA y,
+     * si hay versión nueva, la baja e instala sola, como el chequeo automático; va contando qué pasa.
+     */
+    static void buscarAhora(final android.app.Activity a, final Aviso aviso) {
+        final Context c = a.getApplicationContext();
+        if (trabajando) { aviso.decir("Ya se está buscando la actualización…"); return; }
+        if (!puedeInstalar(c)) { exigir(a); return; }
+        trabajando = true;
+        aviso.decir("Buscando actualización…");
+        new Thread(() -> {
+            String msg;
+            try {
+                p(c).edit().putLong("ultima", System.currentTimeMillis()).apply();
+                final JSONObject app = publicada();
+                if (app == null) {
+                    msg = "No se pudo consultar si hay versión nueva. Revise el internet e intente de nuevo.";
+                } else if (app.optLong("versionCode", 0) <= instalada(c)) {
+                    msg = "Ya tiene la última versión (" + BuildConfig.VERSION_NAME + ").";
+                } else {
+                    String url = app.optString("url", "");
+                    if (!url.startsWith("https://")) {
+                        msg = "El catálogo no trae la descarga de FactuPOS Print.";
+                    } else {
+                        a.runOnUiThread(() -> aviso.decir("Bajando la versión " + app.optString("version", "nueva") + "…"));
+                        instalar(c, url);
+                        msg = "Instalando la versión " + app.optString("version", "nueva") + ". La app se cierra y se vuelve a abrir sola.";
+                    }
+                }
+            } catch (Exception e) {
+                msg = "No se pudo actualizar (" + e.getMessage() + "). Intente de nuevo.";
+            } finally {
+                trabajando = false;
+            }
+            final String m = msg;
+            a.runOnUiThread(() -> aviso.decir(m));
+        }).start();
+    }
+
     static long instalada(Context c) {
         try {
             PackageInfo pi = c.getPackageManager().getPackageInfo(c.getPackageName(), 0);
@@ -114,7 +156,8 @@ public class Actualizar {
             conn.setConnectTimeout(15000);
             conn.setReadTimeout(90000);
             conn.setUseCaches(false);
-            if (conn.getResponseCode() != 200) return;
+            int code = conn.getResponseCode();
+            if (code != 200) throw new Exception("la descarga respondió " + code);
             try (InputStream in = conn.getInputStream(); OutputStream out = new FileOutputStream(apk)) { copiar(in, out); }
         } finally {
             conn.disconnect();
@@ -144,7 +187,7 @@ public class Actualizar {
         @Override
         public void onReceive(Context c, Intent intent) {
             int estado = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
-            if (estado != PackageInstaller.STATUS_PENDING_USER_ACTION) return;   // SUCCESS: ya quedó; el resto: se reintenta en 6 h
+            if (estado != PackageInstaller.STATUS_PENDING_USER_ACTION) return;   // SUCCESS: ya quedó; el resto: se reintenta en 1 h
             Intent confirmar = intent.getParcelableExtra(Intent.EXTRA_INTENT);
             if (confirmar == null) return;
             confirmar.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);

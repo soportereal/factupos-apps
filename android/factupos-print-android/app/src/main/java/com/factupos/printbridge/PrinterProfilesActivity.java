@@ -408,6 +408,11 @@ public class PrinterProfilesActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        // #4163: desde 3.9.3 ESTA es la pantalla de inicio, pero los ganchos del actualizador (#4129) habían quedado
+        // solo en MainActivity: al abrir la app no revisaba versión, no pedía el requisito ni se reabría al actualizarse.
+        Actualizar.marcarAbierta(this, true);
+        if (Actualizar.exigir(this)) return;
+        Actualizar.revisar(this, true);
         redibujar();
         poll.removeCallbacks(pollRunnable);
         poll.post(pollRunnable);
@@ -416,6 +421,7 @@ public class PrinterProfilesActivity extends AppCompatActivity {
     @Override
     protected void onPause() {
         super.onPause();
+        Actualizar.marcarAbierta(this, false);
         poll.removeCallbacks(pollRunnable);
     }
 
@@ -1294,12 +1300,8 @@ public class PrinterProfilesActivity extends AppCompatActivity {
         }
     }
 
+    /** #4163: revisa y, si hay versión nueva, la baja e instala sola (antes abría la página de descargas). */
     private void buscarActualizacion() {
-        try {
-            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(
-                "https://soportereal.com/software/index.php?d=factupos-app%2Fandroid")));
-        } catch (Exception e) {
-            Toast.makeText(this, "No se pudo abrir la página de descargas", Toast.LENGTH_SHORT).show();
-        }
+        Actualizar.buscarAhora(this, texto -> Toast.makeText(this, texto, Toast.LENGTH_LONG).show());
     }
 }
