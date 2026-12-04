@@ -161,6 +161,12 @@ public class PrinterProfilesActivity extends AppCompatActivity {
         tit.addView(txtIdVersion, ilp);
         header.addView(tit);
 
+        // #4163: «Buscar actualización» pasó de la fila de abajo a un ícono junto al engranaje.
+        TextView btnAct = iconoHeader("\u21BB", "Buscar actualización", v -> buscarActualizacion());
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(dp(46), dp(46));
+        alp.setMarginStart(dp(10));
+        header.addView(btnAct, alp);
+
         TextView btnGear = new TextView(this);
         btnGear.setText("⚙︎");          // ⚙ en trazo (sin el emoji 3D)
         btnGear.setTextSize(22);
@@ -258,6 +264,12 @@ public class PrinterProfilesActivity extends AppCompatActivity {
         btnLimpiar.setTextSize(12);
         btnLimpiar.setPadding(dp(14), 0, dp(14), 0);
         filaAct.addView(btnLimpiar, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(34)));
+        Button btnCopiar = boton("Copiar", GRIS, false, v -> copiarLog());
+        btnCopiar.setTextSize(12);
+        btnCopiar.setPadding(dp(14), 0, dp(14), 0);
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(34));
+        clp.setMarginStart(dp(8));
+        filaAct.addView(btnCopiar, clp);
         root.addView(filaAct, margenes(LinearLayout.LayoutParams.WRAP_CONTENT, 18, 22, 16, 8));
 
         LinearLayout stats = new LinearLayout(this);
@@ -281,16 +293,24 @@ public class PrinterProfilesActivity extends AppCompatActivity {
         scrollLog.addView(txtLog);
         root.addView(scrollLog, margenes(dp(170), 16, 10, 16, 0));
 
-        // ───── Abajo ─────
-        LinearLayout abajo = new LinearLayout(this);
-        abajo.addView(boton("Copiar registro", GRIS, false, v -> copiarLog()), peso(0, 4));
-        abajo.addView(boton("Buscar actualización", AZUL, false, v -> buscarActualizacion()), peso(4, 0));
-        root.addView(abajo, margenes(dp(44), 16, 10, 16, 0));
-
         return scroll;
     }
 
     // ───── Piezas de diseño ─────
+
+    /** Botón cuadrado translúcido del encabezado con un símbolo (en trazo, no emoji). */
+    private TextView iconoHeader(String simbolo, String descripcion, View.OnClickListener onClick) {
+        TextView t = new TextView(this);
+        t.setText(simbolo + "\uFE0E");
+        t.setTextSize(22);
+        t.setTextColor(Color.WHITE);
+        t.setGravity(Gravity.CENTER);
+        t.setBackground(conToque(forma(0x26FFFFFF, 14, 0), 0x40FFFFFF));
+        t.setContentDescription(descripcion);
+        t.setClickable(true);
+        t.setOnClickListener(onClick);
+        return t;
+    }
 
     /** Rectángulo redondeado; borde = 0 → sin borde. */
     private GradientDrawable forma(int color, float radio, int borde) {
