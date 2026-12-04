@@ -25,6 +25,12 @@ import '../app/sabor.dart';
 const String _jsonVersion =
     'https://soportereal.com/software/factupos-app/windows/FactuSuper_version.json';
 
+/// Android NO mira el json de Windows (#4154): en el #4061 salió la 1.10.3 solo para Windows/Linux, el APK siguió en la
+/// 1.10.2 y el teléfono bajaba e instalaba la MISMA versión una y otra vez («nunca se aplica»). Android pregunta al
+/// catálogo de FactuPOS Apps, que lee la versión DEL APK publicado, y compara por versionCode.
+const String _catalogoAndroid =
+    'https://soportereal.com/descarga/catalogo_android.php';
+
 class VersionNueva {
   final String actual, nueva, url;
   const VersionNueva(this.actual, this.nueva, this.url);
@@ -52,7 +58,7 @@ Future<VersionNueva?> buscarVersionNueva({http.Client? cliente}) async {
     final actual = (await PackageInfo.fromPlatform()).version;
     final r = await c
         .get(
-          Uri.parse(_jsonVersion),
+          Uri.parse(Platform.isAndroid ? _catalogoAndroid : _jsonVersion),
           headers: {
             'User-Agent':
                 '${sabor.esMovil ? 'FactuMovil' : 'FactuSuper'}-App/$actual',
@@ -61,6 +67,15 @@ Future<VersionNueva?> buscarVersionNueva({http.Client? cliente}) async {
         .timeout(const Duration(seconds: 15));
     if (r.statusCode != 200) return null;
     final j = jsonDecode(utf8.decode(r.bodyBytes));
+    if (Platform.isAndroid) {
+      final info = await PackageInfo.fromPlatform();
+      return versionNuevaAndroid(
+        j,
+        info.packageName,
+        int.tryParse(info.buildNumber) ?? 0,
+        actual,
+      );
+    }
     final nueva = '${j['version'] ?? ''}';
     final url = Platform.isAndroid ? apkAndroid : '${j['downloadUrl'] ?? ''}';
     if (nueva.isEmpty || !url.startsWith('https://soportereal.com/'))
@@ -73,6 +88,28 @@ Future<VersionNueva?> buscarVersionNueva({http.Client? cliente}) async {
   } finally {
     if (cliente == null) c.close();
   }
+}
+
+/// Android (#4154): busca SU paquete en el catálogo y hay versión nueva solo si el APK publicado trae un versionCode
+/// MAYOR que el instalado. Así nunca ofrece bajar el mismo APK que ya tiene.
+VersionNueva? versionNuevaAndroid(
+  dynamic catalogo,
+  String paquete,
+  int codigoActual,
+  String actual,
+) {
+  final apps = catalogo is Map ? catalogo['apps'] : null;
+  if (apps is! List) return null;
+  for (final a in apps) {
+    if (a is! Map || '${a['paquete'] ?? ''}' != paquete) continue;
+    final codigo = int.tryParse('${a['versionCode'] ?? ''}') ?? 0;
+    final nueva = '${a['version'] ?? ''}';
+    final url = '${a['url'] ?? ''}';
+    if (codigo <= codigoActual || nueva.isEmpty) return null;
+    if (!url.startsWith('https://soportereal.com/')) return null;
+    return VersionNueva(actual, nueva, url);
+  }
+  return null;
 }
 
 /// Las dos apps salen del mismo código con la MISMA versión (FactuSuper_version.json); cada una baja su APK.
