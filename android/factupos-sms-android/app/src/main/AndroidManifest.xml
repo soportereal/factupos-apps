@@ -10,14 +10,21 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+    <!-- Instalar la versión nueva de la app desde la propia app (#3035) -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- #4163: se actualiza SOLA sin preguntar (Android 12+) y se vuelve a abrir después (como Print y GPS) -->
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <application
         android:allowBackup="false"
-        android:icon="@android:drawable/sym_def_app_icon"
-        android:label="FactuposSMS"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:label="FactuPOS SMS"
         android:supportsRtl="true"
-        android:theme="@android:style/Theme.Material.Light.DarkActionBar">
+        android:theme="@android:style/Theme.Material.Light.NoActionBar">
 
         <activity
             android:name=".MainActivity"
@@ -45,7 +52,26 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
-        <!-- Auto-start al encender -->
+        <!-- Resultado del instalador de Android al actualizar la app (#3035) -->
+        <receiver
+            android:name=".Actualizar$Resultado"
+            android:exported="false" />
+
+        <!-- #4163: requisito (instalar sola + abrirse sola) y volver a abrirse al actualizarse -->
+        <activity
+            android:name=".Requisitos"
+            android:exported="false"
+            android:launchMode="singleTop" />
+
+        <receiver
+            android:name=".Actualizar$Reabrir"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Auto-start al encender y después de actualizar la app -->
         <receiver
             android:name=".BootReceiver"
             android:exported="true"
@@ -53,6 +79,7 @@
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
 
