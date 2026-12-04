@@ -58,9 +58,35 @@ public class ServicioShell extends IServicioShell.Stub {
      */
     @Override
     public String proxy(boolean recoger) {
+        permitirPantallaBloqueada();
         ProxyServer px = ProxyServer.obtener();
         px.iniciar();
-        return px.resumen(recoger).toString();
+        NombreLocal nl = NombreLocal.obtener();          // 1.1.7: «factupos-wifi.local» = este teléfono, tenga la IP que tenga
+        nl.iniciar();
+        org.json.JSONObject o = px.resumen(recoger);
+        try { o.put("nombre", nl.resumen()).put("nombreAnda", nl.andando()); } catch (Exception ignored) { }
+        return o.toString();
+    }
+
+    static final String PAQUETE_APP = "com.factupos.wifi";
+    private static volatile boolean permitido = false;
+
+    /**
+     * 1.1.8 (#4162): que siga andando con la PANTALLA BLOQUEADA. Con el teléfono bloqueado Android entra en reposo
+     * (Doze) y MagicOS además corta las apps «en segundo plano». Como shell (uid 2000) se puede sacar a la app de todo
+     * eso, lo mismo que haría uno a mano desde la depuración USB:
+     *   · lista blanca de reposo (deviceidle) → no le aplica el ahorro de batería ni le corta la red
+     *   · RUN_ANY_IN_BACKGROUND / RUN_IN_BACKGROUND = allow → puede correr en segundo plano
+     *   · grupo de espera «active» → Android no la manda a dormir por poco uso
+     * Una vez por proceso (se vuelve a poner si Shizuku reinicia el servicio).
+     */
+    private void permitirPantallaBloqueada() {
+        if (permitido) return;
+        permitido = true;
+        ejecutar("dumpsys deviceidle whitelist +" + PAQUETE_APP);
+        ejecutar("cmd appops set " + PAQUETE_APP + " RUN_ANY_IN_BACKGROUND allow");
+        ejecutar("cmd appops set " + PAQUETE_APP + " RUN_IN_BACKGROUND allow");
+        ejecutar("am set-standby-bucket " + PAQUETE_APP + " active");
     }
 
     @Override
@@ -135,6 +161,13 @@ public class ServicioShell extends IServicioShell.Stub {
             for (Method m : con.getClass().getMethods())
                 if (m.getName().endsWith("Tethering")) s.append(firma(m)).append('\n');
         } catch (Throwable t) { s.append("ERROR: ").append(causa(t)).append('\n'); }
+        s.append("\n── Servidor de nombres (" + NombreLocal.NOMBRE + ") ──\n").append(NombreLocal.obtener().resumen()).append('\n');
+        // 1.1.8 (#4162): lo que decide si sigue andando con la pantalla bloqueada
+        s.append("\n── Pantalla bloqueada ──\n")
+         .append("lista blanca de reposo: ").append(ejecutar("dumpsys deviceidle whitelist | grep " + PAQUETE_APP).trim()).append('\n')
+         .append("segundo plano: ").append(ejecutar("cmd appops get " + PAQUETE_APP + " RUN_ANY_IN_BACKGROUND").trim()).append('\n')
+         .append("grupo de espera: ").append(ejecutar("am get-standby-bucket " + PAQUETE_APP).trim()).append('\n')
+         .append("reposo del teléfono: ").append(ejecutar("dumpsys deviceidle | grep -E 'mState=|mLightState='").trim()).append('\n');
         s.append("\n── Interfaces ──\n").append(ejecutar("ip -o -4 addr show"));
         s.append("\n── Vecinos ──\n").append(ejecutar("ip neigh show"));
         s.append("\n── Estado leído ──\n").append(estado()).append('\n');

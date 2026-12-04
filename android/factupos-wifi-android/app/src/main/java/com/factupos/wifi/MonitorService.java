@@ -38,6 +38,8 @@ public class MonitorService extends Service {
     private int apagadas = 0;
     private android.os.PowerManager.WakeLock despierto;
     private android.net.wifi.WifiManager.WifiLock wifiDespierto;
+    // 1.1.8 (#4162): prueba de que anda con la PANTALLA BLOQUEADA (lo que atendió el proxy mientras estuvo bloqueada)
+    private long bloqPedidos0 = -1, bloqBaja0, bloqDesde;
 
     static void detener(Context c) {
         c.stopService(new Intent(c, MonitorService.class));
@@ -69,7 +71,7 @@ public class MonitorService extends Service {
         if (Build.VERSION.SDK_INT >= 34) startForeground(AVISO, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
         else startForeground(AVISO, n);
         args = new Shizuku.UserServiceArgs(new ComponentName(getPackageName(), ServicioShell.class.getName()))
-                .daemon(false).processNameSuffix("servicio").debuggable(false).version((int) Actualizar.instalada(this));
+                .daemon(true).processNameSuffix("servicio").debuggable(false).version((int) Actualizar.instalada(this));
         try {
             if (Shizuku.pingBinder() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED)
                 Shizuku.bindUserService(args, conexion);
@@ -104,6 +106,7 @@ public class MonitorService extends Service {
                     Registro.sumarTrafico(MonitorService.this, rs.porIp);
                 } catch (Throwable ignored) { }
             } else if (!px.corriendo()) px.iniciar();
+            anotarBloqueo(rs != null ? rs.recibidas : px.recibidas.get(), rs != null ? rs.baja : px.bajadaTotal.get());
             boolean vivo = false;
             try { vivo = Shizuku.pingBinder(); } catch (Throwable ignored) { }
             if (!vivo) { h.postDelayed(this, CADA_MS); return; }   // el proxy sigue andando aunque Shizuku se caiga
@@ -130,6 +133,24 @@ public class MonitorService extends Service {
         }
     };
 
+    /**
+     * 1.1.8 (#4162): mientras la pantalla está apagada/bloqueada se va guardando cuántos pedidos atendió el proxy y cuánto
+     * bajó; al desbloquear se guarda el cierre. La pantalla de la app lo muestra como prueba («con la pantalla
+     * bloqueada atendió N pedidos»). Si el teléfono durmió la vuelta, el cierre al desbloquear igual lo cuenta.
+     */
+    private void anotarBloqueo(long pedidos, long baja) {
+        boolean pantalla = true;
+        try { pantalla = ((android.os.PowerManager) getSystemService(POWER_SERVICE)).isInteractive(); } catch (Throwable ignored) { }
+        long ahora = System.currentTimeMillis();
+        if (!pantalla && bloqPedidos0 < 0) { bloqPedidos0 = pedidos; bloqBaja0 = baja; bloqDesde = ahora; return; }
+        if (bloqPedidos0 < 0) return;
+        if (pedidos < bloqPedidos0) { bloqPedidos0 = 0; bloqBaja0 = 0; }   // el proxy se reinició: cuenta desde cero
+        getSharedPreferences("wifi", MODE_PRIVATE).edit()
+                .putLong("bloq_desde", bloqDesde).putLong("bloq_hasta", ahora)
+                .putLong("bloq_pedidos", pedidos - bloqPedidos0).putLong("bloq_baja", Math.max(0, baja - bloqBaja0)).apply();
+        if (pantalla) bloqPedidos0 = -1;
+    }
+
     private Notification aviso(String titulo, String texto) {
         PendingIntent abrir = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class),
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
@@ -150,7 +171,9 @@ public class MonitorService extends Service {
         try { if (despierto != null && despierto.isHeld()) despierto.release(); } catch (Throwable ignored) { }
         try { if (wifiDespierto != null && wifiDespierto.isHeld()) wifiDespierto.release(); } catch (Throwable ignored) { }
         if (hilo != null) hilo.quitSafely();
-        try { Shizuku.unbindUserService(args, conexion, false); } catch (Throwable ignored) { }
+        // 1.1.8: el servicio de shell es «daemon» (sigue vivo si el teléfono cierra la app con la pantalla bloqueada);
+        // al apagar la Zona de verdad se cierra también.
+        try { Shizuku.unbindUserService(args, conexion, true); } catch (Throwable ignored) { }
         super.onDestroy();
     }
 

@@ -81,7 +81,7 @@ public class MainActivity extends Activity {
         getWindow().setStatusBarColor(AZUL);
         armar();
         argsServicio = new Shizuku.UserServiceArgs(new ComponentName(getPackageName(), ServicioShell.class.getName()))
-                .daemon(false).processNameSuffix("servicio").debuggable(false).version((int) Actualizar.instalada(this));
+                .daemon(true).processNameSuffix("servicio").debuggable(false).version((int) Actualizar.instalada(this));
         Shizuku.addBinderReceivedListenerSticky(alLlegarShizuku);
         Shizuku.addBinderDeadListener(alMorirShizuku);
         Shizuku.addRequestPermissionResultListener(alResponderPermiso);
@@ -292,15 +292,19 @@ public class MainActivity extends Activity {
         String modo = prefs().getString("modo", "");
         tvProxy.setText(!encendida ? "Al encender la Zona Wi-Fi, acá sale lo que hay que anotar en cada equipo."
                 : (anda ? "✓ Proxy andando" + (rs != null ? " (con Shizuku)" : " (solo la app)") : "✗ El proxy no arrancó" + (errPx != null ? ": " + errPx : ""))
-                + "\n\nEn CADA equipo, una sola vez, en la red «" + etNombre.getText() + "»:"
-                + "\n   Servidor:  " + (ipZona == null ? "(la IP del router de esta red)" : ipZona)
+                // 1.1.7: con el NOMBRE el equipo sigue andando aunque cambie la IP: la app le dice cuál es (NombreLocal).
+                + "\n\nEn CADA equipo, una sola vez, en la red «" + etNombre.getText() + "» (proxy MANUAL):"
+                + "\n   Servidor:  " + NombreLocal.NOMBRE
                 + "\n   Puerto:    " + ProxyServer.PUERTO
-                + "\n\nO en AUTOMÁTICO, con la dirección (URL):"
-                + "\n   http://" + (ipZona == null ? "(IP del teléfono)" : ipZona) + ":" + ProxyServer.PUERTO + "/proxy.pac"
-                + "\n\niPhone: Ajustes › Wi-Fi › (i) de la red › Configurar proxy › Manual (o Automático + URL)."
+                + "\n   (con el nombre sigue andando aunque cambie la IP: la app le dice dónde está)"
+                + (rs != null && !rs.nombre.isEmpty() ? "\n   Nombre: " + (rs.nombreAnda ? "✓ " : "") + rs.nombre : "")
+                + "\n\nSi un equipo no encuentra el nombre, con la IP de hoy:"
+                + "\n   Servidor:  " + (ipZona == null ? "(la IP del router de esta red)" : ipZona) + "   Puerto: " + ProxyServer.PUERTO
+                + "\n\niPhone: Ajustes › Wi-Fi › (i) de la red › Configurar proxy › Manual."
                 + "\nAndroid: Wi-Fi › mantener la red › Modificar › Opciones avanzadas › Proxy › Manual (o Configuración automática + URL)."
                 + (modo.contains("LOCAL") ? "\n\n🔒 Sin el proxy anotado no hay internet: todo pasa por esta app."
-                   : modo.isEmpty() ? "" : "\n\n⚠ Este teléfono no aceptó el modo «solo por la app»: sin el proxy puede haber salida directa."));
+                   : modo.isEmpty() ? "" : "\n\n⚠ Este teléfono no aceptó el modo «solo por la app»: sin el proxy puede haber salida directa.")
+                + "\n\n" + textoPantallaBloqueada());
         tvProxy.setTextColor(!encendida ? GRIS : anda ? TEXTO : ROJO);
 
         boolean listo = es == EstadoShizuku.LISTO && !ocupado;
@@ -676,6 +680,26 @@ public class MainActivity extends Activity {
     }
 
     private void aviso(String s) { Toast.makeText(this, s, Toast.LENGTH_LONG).show(); }
+
+    /** 1.1.8 (#4162): ¿sigue andando con la pantalla bloqueada? Ahorro de batería + lo que atendió la última vez bloqueada. */
+    private String textoPantallaBloqueada() {
+        boolean libre = false;
+        try { libre = ((android.os.PowerManager) getSystemService(POWER_SERVICE)).isIgnoringBatteryOptimizations(getPackageName()); }
+        catch (Throwable ignored) { }
+        StringBuilder t = new StringBuilder("🔒 Pantalla bloqueada: ")
+                .append(libre ? "✓ sin ahorro de batería (sigue andando)" : "⚠ el ahorro de batería puede cortarla");
+        SharedPreferences p = prefs();
+        long hasta = p.getLong("bloq_hasta", 0);
+        if (hasta == 0) t.append("\n   Prueba: bloquee este teléfono y navegue un rato desde otro equipo.");
+        else {
+            java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("d/M HH:mm", java.util.Locale.getDefault());
+            t.append("\n   Última vez bloqueada (").append(f.format(new java.util.Date(p.getLong("bloq_desde", hasta))))
+             .append(" – ").append(new java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(new java.util.Date(hasta)))
+             .append("): ").append(p.getLong("bloq_pedidos", 0)).append(" pedidos atendidos · ↓ ")
+             .append(Registro.bytes(p.getLong("bloq_baja", 0)));
+        }
+        return t.toString();
+    }
 
     private SharedPreferences prefs() { return getSharedPreferences("wifi", MODE_PRIVATE); }
 

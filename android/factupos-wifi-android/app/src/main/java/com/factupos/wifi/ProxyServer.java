@@ -106,7 +106,7 @@ public class ProxyServer {
 
     /** 1.1.4: lo mismo leído del otro proceso (el de shell), para la pantalla y el monitor. */
     static class Resumen {
-        boolean corriendo; String error = "", ultimo = ""; long abiertas, recibidas, ultimaVez, sube, baja;
+        boolean corriendo, nombreAnda; String error = "", ultimo = "", nombre = ""; long abiertas, recibidas, ultimaVez, sube, baja;
         Map<String, long[]> porIp = new HashMap<>();
 
         static Resumen de(org.json.JSONObject o) {
@@ -116,6 +116,7 @@ public class ProxyServer {
             r.abiertas = o.optLong("abiertas"); r.recibidas = o.optLong("recibidas");
             r.ultimo = o.optString("ultimo", ""); r.ultimaVez = o.optLong("ultimaVez");
             r.sube = o.optLong("sube"); r.baja = o.optLong("baja");
+            r.nombre = o.optString("nombre", ""); r.nombreAnda = o.optBoolean("nombreAnda");
             org.json.JSONObject p = o.optJSONObject("porIp");
             if (p != null) {
                 java.util.Iterator<String> it = p.keys();
