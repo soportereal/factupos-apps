@@ -58,23 +58,36 @@ import java.util.Set;
 public class PrinterProfilesActivity extends AppCompatActivity {
 
     private PrinterProfileStore store;
-    private LinearLayout listContainer;   // cuerpo de la tabla
+    private LinearLayout listContainer;   // tarjetas de impresoras
     private TextView txtVacio;
-    private TextView txtEstadoCola;       // línea de estado con punto
-    private TextView txtContadores;       // Impresos/Errores + url
+    private LinearLayout cajaEstado;      // tarjeta de estado (se tiñe según conecte o no)
+    private View puntoEstado;             // punto de color del estado
+    private TextView txtEstadoCola;       // «Conectado» / «Sin impresoras configuradas»…
+    private TextView txtEstadoUrl;        // ws://… (o qué hacer)
+    private int ultimoEstado = -99;
+    private TextView txtCantidad;         // pastilla con la cantidad de impresoras
+    private TextView txtImpresos, txtErrores, txtEnCola;
     private TextView txtLog;              // terminal del log
-    private ScrollView scrollLog;
+    private androidx.core.widget.NestedScrollView scrollLog;
     private TextView txtIdVersion;        // "ID · vX.X" del header
+    private Button btnEditar, btnProbar, btnQuitar;
+    private TextView txtSelHint;          // «Tocá una impresora…» / «Seleccionada: …»
 
-    private PrinterProfile seleccionado;  // fila seleccionada (Editar/Quitar/Probar actúan sobre esta)
-    private View filaSelView;
+    private PrinterProfile seleccionado;  // tarjeta seleccionada (Editar/Quitar/Probar actúan sobre esta)
 
     private final Handler poll = new Handler(Looper.getMainLooper());
 
-    private static final int NAVY   = 0xFF1E3A5F;
-    private static final int NAVY2  = 0xFF2B4B7E;
-    private static final int VERDE  = 0xFF059669;
-    private static final int ROJO   = 0xFFDC2626;
+    // Paleta 3.9.9 (#4163): azul FactuPOS sobre fondo gris claro, tarjetas blancas redondeadas.
+    private static final int NAVY    = 0xFF0F2A4A;   // encabezado (inicio del degradado)
+    private static final int NAVY2   = 0xFF1E40AF;   // encabezado (fin del degradado)
+    private static final int AZUL    = 0xFF2563EB;   // acción principal
+    private static final int VERDE   = 0xFF059669;
+    private static final int ROJO    = 0xFFDC2626;
+    private static final int GRIS    = 0xFF475569;
+    private static final int FONDO   = 0xFFF1F5F9;
+    private static final int BORDE   = 0xFFE2E8F0;
+    private static final int TEXTO   = 0xFF0F172A;
+    private static final int TEXTO2  = 0xFF64748B;
 
     private int dp(float v) {
         return (int) (v * getResources().getDisplayMetrics().density + 0.5f);
@@ -94,187 +107,283 @@ public class PrinterProfilesActivity extends AppCompatActivity {
         setContentView(construirPantalla());
     }
 
-    /** Layout completo, a todo el ancho, espejo del cliente de escritorio. */
+    /**
+     * Pantalla de inicio. 3.9.9 (#4163): tarjetas en vez de la tabla de 5 columnas (en el celular partía
+     * los títulos), «+ Agregar impresora» destacado y Editar/Probar/Quitar en su propia fila.
+     * Todo va dentro de un NestedScrollView: entra en cualquier pantalla y el log scrollea por dentro.
+     */
     private View construirPantalla() {
+        androidx.core.widget.NestedScrollView scroll = new androidx.core.widget.NestedScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setBackgroundColor(FONDO);
+
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(0xFFEEF2F7);
-        LinearLayout.LayoutParams full = new LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT);
-        root.setLayoutParams(full);
+        root.setPadding(0, 0, 0, dp(14));
+        scroll.addView(root, new android.widget.FrameLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
-        // ───── Header navy (todo el ancho) ─────
+        // ───── Encabezado con degradado ─────
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setBackgroundColor(NAVY);
-        header.setPadding(dp(16), dp(14), dp(16), dp(14));
+        GradientDrawable deg = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{NAVY, NAVY2});
+        deg.setCornerRadii(new float[]{0, 0, 0, 0, dp(22), dp(22), dp(22), dp(22)});
+        header.setBackground(deg);
+        header.setPadding(dp(20), dp(18), dp(16), dp(20));
+
+        LinearLayout tit = new LinearLayout(this);
+        tit.setOrientation(LinearLayout.VERTICAL);
+        tit.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView titulo = new TextView(this);
         titulo.setText("FactuPOS Print");
         titulo.setTextColor(Color.WHITE);
-        titulo.setTextSize(20);
+        titulo.setTextSize(22);
         titulo.setTypeface(Typeface.DEFAULT_BOLD);
-        titulo.setLayoutParams(new LinearLayout.LayoutParams(0,
-            LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        header.addView(titulo);
+        tit.addView(titulo);
+
+        TextView sub = new TextView(this);
+        sub.setText("Impresión de tiquetes y comandas");
+        sub.setTextColor(0xFFBFDBFE);
+        sub.setTextSize(12);
+        tit.addView(sub);
 
         txtIdVersion = new TextView(this);
-        txtIdVersion.setTextColor(0xFFB8C7DE);
-        txtIdVersion.setTextSize(12);
-        txtIdVersion.setGravity(Gravity.END);
-        header.addView(txtIdVersion);
+        txtIdVersion.setTextColor(0xFFDBEAFE);
+        txtIdVersion.setTextSize(11);
+        txtIdVersion.setTypeface(Typeface.DEFAULT_BOLD);
+        txtIdVersion.setPadding(dp(10), dp(4), dp(10), dp(4));
+        txtIdVersion.setBackground(forma(0x26FFFFFF, 20, 0));
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        ilp.topMargin = dp(8);
+        tit.addView(txtIdVersion, ilp);
+        header.addView(tit);
 
-        Button btnGear = new Button(this);
-        btnGear.setText("⚙");
-        btnGear.setTextSize(16);
+        TextView btnGear = new TextView(this);
+        btnGear.setText("⚙︎");          // ⚙ en trazo (sin el emoji 3D)
+        btnGear.setTextSize(22);
         btnGear.setTextColor(Color.WHITE);
-        btnGear.setBackgroundTintList(android.content.res.ColorStateList.valueOf(NAVY2));
-        btnGear.setMinWidth(0); btnGear.setMinimumWidth(0);
-        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(dp(48), dp(42));
-        glp.setMarginStart(dp(10));
-        btnGear.setLayoutParams(glp);
+        btnGear.setGravity(Gravity.CENTER);
+        btnGear.setBackground(conToque(forma(0x26FFFFFF, 14, 0), 0x40FFFFFF));
+        btnGear.setContentDescription("Ajustes del servidor");
+        btnGear.setClickable(true);
         btnGear.setOnClickListener(v -> mostrarDialogoServidor());
-        header.addView(btnGear);
+        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(dp(46), dp(46));
+        glp.setMarginStart(dp(10));
+        header.addView(btnGear, glp);
 
         root.addView(header);
 
-        // ───── Línea de estado (● Conectado — ws://…) ─────
+        // ───── Tarjeta de estado (● Conectado · ws://…) ─────
+        cajaEstado = new LinearLayout(this);
+        cajaEstado.setOrientation(LinearLayout.HORIZONTAL);
+        cajaEstado.setGravity(Gravity.CENTER_VERTICAL);
+        cajaEstado.setPadding(dp(14), dp(12), dp(14), dp(12));
+        cajaEstado.setBackground(forma(Color.WHITE, 14, BORDE));
+        puntoEstado = new View(this);
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(dp(10), dp(10));
+        plp.setMarginEnd(dp(12));
+        cajaEstado.addView(puntoEstado, plp);
+        LinearLayout colEstado = new LinearLayout(this);
+        colEstado.setOrientation(LinearLayout.VERTICAL);
         txtEstadoCola = new TextView(this);
-        txtEstadoCola.setTextSize(13);
-        txtEstadoCola.setPadding(dp(16), dp(10), dp(16), dp(6));
-        root.addView(txtEstadoCola);
+        txtEstadoCola.setTextSize(14);
+        txtEstadoCola.setTypeface(Typeface.DEFAULT_BOLD);
+        colEstado.addView(txtEstadoCola);
+        txtEstadoUrl = new TextView(this);
+        txtEstadoUrl.setTextSize(12);
+        txtEstadoUrl.setTextColor(TEXTO2);
+        colEstado.addView(txtEstadoUrl);
+        cajaEstado.addView(colEstado, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        root.addView(cajaEstado, margenes(LinearLayout.LayoutParams.WRAP_CONTENT, 16, 14, 16, 0));
 
-        // ───── Título "Impresoras Registradas" ─────
-        TextView tReg = new TextView(this);
-        tReg.setText("Impresoras Registradas");
-        tReg.setTextColor(NAVY);
-        tReg.setTextSize(15);
-        tReg.setTypeface(Typeface.DEFAULT_BOLD);
-        tReg.setPadding(dp(16), dp(6), dp(16), dp(6));
-        root.addView(tReg);
+        // ───── Título «Impresoras» + cantidad ─────
+        LinearLayout filaTit = new LinearLayout(this);
+        filaTit.setGravity(Gravity.CENTER_VERTICAL);
+        filaTit.addView(tituloSeccion("Impresoras"),
+            new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        txtCantidad = new TextView(this);
+        txtCantidad.setTextSize(11);
+        txtCantidad.setTypeface(Typeface.DEFAULT_BOLD);
+        txtCantidad.setTextColor(AZUL);
+        txtCantidad.setPadding(dp(10), dp(3), dp(10), dp(3));
+        txtCantidad.setBackground(forma(0xFFDBEAFE, 20, 0));
+        filaTit.addView(txtCantidad);
+        root.addView(filaTit, margenes(LinearLayout.LayoutParams.WRAP_CONTENT, 18, 18, 18, 8));
 
-        // ───── Tabla (encabezado + cuerpo) dentro de un scroll vertical con weight ─────
-        LinearLayout tabla = new LinearLayout(this);
-        tabla.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
-        tlp.setMargins(dp(12), 0, dp(12), 0);
-        tabla.setLayoutParams(tlp);
-        tabla.setBackgroundColor(Color.WHITE);
-
-        tabla.addView(filaEncabezado());
-
+        // ───── Tarjetas (o el aviso de «todavía no hay») ─────
         txtVacio = new TextView(this);
-        txtVacio.setText("Sin impresoras. Tocá «+ Agregar» para configurar una.");
+        txtVacio.setText("Todavía no hay impresoras.\nTocá «+ Agregar impresora» para configurar la primera.");
         txtVacio.setTextSize(13);
-        txtVacio.setTextColor(0xFF64748B);
-        txtVacio.setPadding(dp(14), dp(20), dp(14), dp(20));
-        tabla.addView(txtVacio);
+        txtVacio.setTextColor(TEXTO2);
+        txtVacio.setGravity(Gravity.CENTER);
+        txtVacio.setLineSpacing(dp(2), 1f);
+        txtVacio.setPadding(dp(16), dp(26), dp(16), dp(26));
+        GradientDrawable vac = forma(Color.WHITE, 14, 0);
+        vac.setStroke(dp(1.5f), 0xFFCBD5E1, dp(6), dp(4));
+        txtVacio.setBackground(vac);
+        root.addView(txtVacio, margenes(LinearLayout.LayoutParams.WRAP_CONTENT, 16, 0, 16, 0));
 
-        ScrollView bodyScroll = new ScrollView(this);
-        bodyScroll.setLayoutParams(new LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
         listContainer = new LinearLayout(this);
         listContainer.setOrientation(LinearLayout.VERTICAL);
-        bodyScroll.addView(listContainer);
-        tabla.addView(bodyScroll);
+        root.addView(listContainer, margenes(LinearLayout.LayoutParams.WRAP_CONTENT, 16, 0, 16, 0));
 
-        root.addView(tabla);
+        // ───── Acciones ─────
+        root.addView(boton("+  Agregar impresora", AZUL, true, v -> mostrarDialogo(null)),
+            margenes(dp(50), 16, 12, 16, 0));
 
-        // ───── Botonera (todo el ancho, repartida) ─────
-        LinearLayout botonera = new LinearLayout(this);
-        botonera.setOrientation(LinearLayout.HORIZONTAL);
-        botonera.setPadding(dp(10), dp(8), dp(10), dp(4));
-        botonera.addView(botonBarra("+ Agregar", 0xFF2563EB, v -> mostrarDialogo(null)));
-        botonera.addView(botonBarra("Editar", NAVY2, v -> conSeleccion(this::mostrarDialogo)));
-        botonera.addView(botonBarra("– Quitar", ROJO, v -> conSeleccion(this::confirmarBorrado)));
-        botonera.addView(botonBarra("Probar", VERDE, v -> conSeleccion(this::probar)));
-        botonera.addView(botonBarra("Limpiar cola", 0xFF64748B, v -> limpiarCola()));
-        root.addView(botonera);
+        LinearLayout acciones = new LinearLayout(this);
+        btnEditar = boton("Editar", NAVY2, false, v -> conSeleccion(this::mostrarDialogo));
+        btnProbar = boton("Probar", VERDE, false, v -> conSeleccion(this::probar));
+        btnQuitar = boton("Quitar", ROJO, false, v -> conSeleccion(this::confirmarBorrado));
+        acciones.addView(btnEditar, peso(0, 4));
+        acciones.addView(btnProbar, peso(4, 4));
+        acciones.addView(btnQuitar, peso(4, 0));
+        root.addView(acciones, margenes(dp(44), 16, 8, 16, 0));
 
-        // ───── Contadores ─────
-        txtContadores = new TextView(this);
-        txtContadores.setTextSize(12);
-        txtContadores.setPadding(dp(16), dp(2), dp(16), dp(6));
-        root.addView(txtContadores);
+        txtSelHint = new TextView(this);
+        txtSelHint.setTextSize(12);
+        txtSelHint.setTextColor(TEXTO2);
+        txtSelHint.setGravity(Gravity.CENTER);
+        root.addView(txtSelHint, margenes(LinearLayout.LayoutParams.WRAP_CONTENT, 16, 6, 16, 0));
 
-        // ───── Log ─────
-        TextView tLog = new TextView(this);
-        tLog.setText("Log");
-        tLog.setTextColor(NAVY);
-        tLog.setTypeface(Typeface.DEFAULT_BOLD);
-        tLog.setTextSize(13);
-        tLog.setPadding(dp(16), dp(2), dp(16), dp(4));
-        root.addView(tLog);
+        // ───── Actividad: contadores + log ─────
+        LinearLayout filaAct = new LinearLayout(this);
+        filaAct.setGravity(Gravity.CENTER_VERTICAL);
+        filaAct.addView(tituloSeccion("Actividad"),
+            new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        Button btnLimpiar = boton("Limpiar cola", GRIS, false, v -> limpiarCola());
+        btnLimpiar.setTextSize(12);
+        btnLimpiar.setPadding(dp(14), 0, dp(14), 0);
+        filaAct.addView(btnLimpiar, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(34)));
+        root.addView(filaAct, margenes(LinearLayout.LayoutParams.WRAP_CONTENT, 18, 22, 16, 8));
 
-        scrollLog = new ScrollView(this);
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, dp(150));
-        slp.setMargins(dp(12), 0, dp(12), dp(6));
-        scrollLog.setLayoutParams(slp);
-        scrollLog.setBackgroundColor(0xFF0F172A);
+        LinearLayout stats = new LinearLayout(this);
+        txtImpresos = new TextView(this);
+        txtErrores  = new TextView(this);
+        txtEnCola   = new TextView(this);
+        stats.addView(tarjetaDato("Impresos", txtImpresos, VERDE), peso(0, 4));
+        stats.addView(tarjetaDato("Errores",  txtErrores,  ROJO),  peso(4, 4));
+        stats.addView(tarjetaDato("En cola",  txtEnCola,   AZUL),  peso(4, 0));
+        root.addView(stats, margenes(LinearLayout.LayoutParams.WRAP_CONTENT, 16, 0, 16, 0));
+
+        scrollLog = new androidx.core.widget.NestedScrollView(this);
+        scrollLog.setBackground(forma(0xFF0F172A, 14, 0));
         txtLog = new TextView(this);
+        txtLog.setText("(esperando trabajos...)");
         txtLog.setTextColor(0xFFA3E635);
         txtLog.setTextSize(10);
         txtLog.setTypeface(Typeface.MONOSPACE);
         txtLog.setTextIsSelectable(true);
-        txtLog.setPadding(dp(10), dp(8), dp(10), dp(8));
+        txtLog.setPadding(dp(12), dp(10), dp(12), dp(10));
         scrollLog.addView(txtLog);
-        root.addView(scrollLog);
+        root.addView(scrollLog, margenes(dp(170), 16, 10, 16, 0));
 
-        // ───── Botones de abajo ─────
+        // ───── Abajo ─────
         LinearLayout abajo = new LinearLayout(this);
-        abajo.setOrientation(LinearLayout.HORIZONTAL);
-        abajo.setPadding(dp(10), dp(2), dp(10), dp(10));
-        abajo.addView(botonBarra("Buscar actualización", NAVY2, v -> buscarActualizacion()));
-        abajo.addView(botonBarra("Copiar Log", 0xFF64748B, v -> copiarLog()));
-        root.addView(abajo);
+        abajo.addView(boton("Copiar registro", GRIS, false, v -> copiarLog()), peso(0, 4));
+        abajo.addView(boton("Buscar actualización", AZUL, false, v -> buscarActualizacion()), peso(4, 0));
+        root.addView(abajo, margenes(dp(44), 16, 10, 16, 0));
 
-        // El root ya es scrolleable por su tabla; envolver en ScrollView rompería el weight,
-        // así que se deja fijo y la tabla es la que scrollea internamente.
-        return root;
+        return scroll;
     }
 
-    /** Fila de encabezado de la tabla (5 columnas, mismos títulos que el escritorio). */
-    private View filaEncabezado() {
-        LinearLayout fila = new LinearLayout(this);
-        fila.setOrientation(LinearLayout.HORIZONTAL);
-        fila.setBackgroundColor(NAVY);
-        fila.addView(celda("Cola", 1f, true, Color.WHITE));
-        fila.addView(celda("Empresa BD", 1.6f, true, Color.WHITE));
-        fila.addView(celda("Impresora", 1.8f, true, Color.WHITE));
-        fila.addView(celda("Descripción", 1.6f, true, Color.WHITE));
-        fila.addView(celda("Modo/Opciones", 2.2f, true, Color.WHITE));
-        return fila;
+    // ───── Piezas de diseño ─────
+
+    /** Rectángulo redondeado; borde = 0 → sin borde. */
+    private GradientDrawable forma(int color, float radio, int borde) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(color);
+        g.setCornerRadius(dp(radio));
+        if (borde != 0) g.setStroke(dp(1), borde);
+        return g;
     }
 
-    private TextView celda(String texto, float peso, boolean negrita, int color) {
+    /** Efecto de toque (ripple, API 21+ = minSdk) sobre un fondo. */
+    private android.graphics.drawable.Drawable conToque(android.graphics.drawable.Drawable fondo, int colorToque) {
+        return new android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(colorToque), fondo, null);
+    }
+
+    /** Botón plano. relleno: color sólido y letra blanca · si no: fondo blanco, borde y letra del color. */
+    private Button boton(String texto, int color, boolean relleno, View.OnClickListener onClick) {
+        Button b = new Button(this);
+        b.setText(texto);
+        b.setTextSize(14);
+        b.setAllCaps(false);
+        b.setSingleLine(true);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setTextColor(relleno ? Color.WHITE : color);
+        int suave = (color & 0x00FFFFFF);
+        b.setBackground(conToque(
+            forma(relleno ? color : Color.WHITE, 12, relleno ? 0 : (suave | 0x66000000)),
+            relleno ? 0x40FFFFFF : (suave | 0x33000000)));
+        b.setStateListAnimator(null);   // sin la sombra gris del botón de Android
+        b.setMinWidth(0); b.setMinimumWidth(0); b.setMinHeight(0); b.setMinimumHeight(0);
+        b.setPadding(dp(6), 0, dp(6), 0);
+        b.setOnClickListener(onClick);
+        return b;
+    }
+
+    private TextView tituloSeccion(String texto) {
         TextView t = new TextView(this);
         t.setText(texto);
-        t.setTextSize(12);
-        t.setTextColor(color);
-        if (negrita) t.setTypeface(Typeface.DEFAULT_BOLD);
-        t.setPadding(dp(8), dp(9), dp(8), dp(9));
-        t.setLayoutParams(new LinearLayout.LayoutParams(0,
-            LinearLayout.LayoutParams.WRAP_CONTENT, peso));
+        t.setTextColor(TEXTO);
+        t.setTextSize(16);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
         return t;
     }
 
-    private Button botonBarra(String texto, int color, View.OnClickListener onClick) {
-        Button b = new Button(this);
-        b.setText(texto);
-        b.setTextSize(11);
-        b.setAllCaps(false);
-        b.setTextColor(Color.WHITE);
-        b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(color));
-        b.setMinWidth(0); b.setMinimumWidth(0);
-        b.setPadding(dp(4), 0, dp(4), 0);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(46), 1f);
-        lp.setMargins(dp(3), 0, dp(3), 0);
-        b.setLayoutParams(lp);
-        b.setOnClickListener(onClick);
-        return b;
+    /** Mini-tarjeta de un contador: número grande de color + rótulo. */
+    private View tarjetaDato(String rotulo, TextView numero, int color) {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setPadding(dp(12), dp(10), dp(12), dp(10));
+        c.setBackground(forma(Color.WHITE, 14, BORDE));
+        numero.setText("0");
+        numero.setTextSize(20);
+        numero.setTypeface(Typeface.DEFAULT_BOLD);
+        numero.setTextColor(color);
+        c.addView(numero);
+        TextView r = new TextView(this);
+        r.setText(rotulo);
+        r.setTextSize(11);
+        r.setTextColor(TEXTO2);
+        c.addView(r);
+        return c;
+    }
+
+    /** Parámetros de un hijo a todo el ancho con márgenes en dp (alto en px ya convertido, o WRAP/MATCH). */
+    private LinearLayout.LayoutParams margenes(int alto, int izq, int arr, int der, int aba) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, alto);
+        lp.setMargins(dp(izq), dp(arr), dp(der), dp(aba));
+        return lp;
+    }
+
+    /** Reparto parejo en una fila, con separación en dp a cada lado. */
+    private LinearLayout.LayoutParams peso(int izq, int der) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f);
+        lp.setMarginStart(dp(izq));
+        lp.setMarginEnd(dp(der));
+        return lp;
+    }
+
+    /** Editar/Probar/Quitar: en gris hasta que se toque una impresora (no se esconden). */
+    private void actualizarAcciones() {
+        boolean hay = seleccionado != null;
+        for (Button b : new Button[]{btnEditar, btnProbar, btnQuitar}) {
+            if (b == null) continue;
+            b.setEnabled(hay);
+            b.setAlpha(hay ? 1f : 0.4f);
+        }
+        if (txtSelHint != null) {
+            txtSelHint.setText(hay
+                ? "Seleccionada: " + (seleccionado.nombre == null || seleccionado.nombre.isEmpty()
+                    ? impresoraLabel(seleccionado) : seleccionado.nombre)
+                : "Tocá una impresora para editarla, probarla o quitarla.");
+        }
     }
 
     /** Acción sobre un perfil (interfaz propia: java.util.function.Consumer es API 24+, minSdk 21). */
@@ -333,12 +442,14 @@ public class PrinterProfilesActivity extends AppCompatActivity {
         if (seleccionado != null) {
             boolean existe = false;
             for (PrinterProfile p : perfiles) if (p.id.equals(seleccionado.id)) { existe = true; break; }
-            if (!existe) { seleccionado = null; filaSelView = null; }
+            if (!existe) seleccionado = null;
         }
 
         for (int i = 0; i < perfiles.size(); i++) {
             listContainer.addView(construirFila(perfiles.get(i), i));
         }
+        if (txtCantidad != null) txtCantidad.setText(String.valueOf(perfiles.size()));
+        actualizarAcciones();
         actualizarEstadoCola();
         actualizarContadoresYLog();
     }
@@ -348,47 +459,58 @@ public class PrinterProfilesActivity extends AppCompatActivity {
         if (txtIdVersion == null) return;
         PrintQueueClient qc = PrintService.getStaticQueueClient();
         String id = qc != null ? qc.getClientId() : "";
-        txtIdVersion.setText("ID: " + id + "   v" + BuildConfig.VERSION_NAME);
+        txtIdVersion.setText((id == null || id.isEmpty() ? "" : "ID " + id + "  ·  ") + "v" + BuildConfig.VERSION_NAME);
     }
 
-    /** Línea de estado con punto de color (● Conectado — ws://…). */
+    /** Tarjeta de estado: punto de color, título y detalle (la tarjeta se tiñe de verde o rojo). */
     private void actualizarEstadoCola() {
         if (txtEstadoCola == null) return;
         actualizarIdVersion();
         PrintQueueClient qc = PrintService.getStaticQueueClient();
         if (qc == null) {
-            txtEstadoCola.setText("○  Servicio no iniciado");
-            txtEstadoCola.setTextColor(0xFF94A3B8);
+            pintarEstado(0, "Servicio no iniciado", "");
             return;
         }
         if (!qc.isEnabled()) {
-            txtEstadoCola.setText("○  Desactivado — tocá ⚙ y activá «Recibir trabajos por WebSocket»");
-            txtEstadoCola.setTextColor(0xFF94A3B8);
+            pintarEstado(0, "Recepción desactivada", "Tocá ⚙ y activá «Recibir trabajos por WebSocket»");
             return;
         }
         boolean conectado = qc.isConnected();
         int pendientes = qc.getQueue().size();
-        String txt = (conectado ? "●  Conectado — " : "●  " + qc.getEstado() + " — ") + qc.getServerUrl()
-                   + (pendientes > 0 ? "   ·   " + pendientes + " en cola" : "");
-        txtEstadoCola.setText(txt);
-        txtEstadoCola.setTextColor(conectado ? VERDE : ROJO);
+        String titulo = (conectado ? "Conectado" : qc.getEstado())
+                      + (pendientes > 0 ? "  ·  " + pendientes + " en cola" : "");
+        pintarEstado(conectado ? 1 : 2, titulo, qc.getServerUrl());
     }
 
-    /** Contadores Impresos/Errores + URL, y el log en vivo. */
+    /** @param estado 0 = apagado (gris) · 1 = conectado (verde) · 2 = sin conexión / falta algo (rojo) */
+    private void pintarEstado(int estado, String titulo, String detalle) {
+        txtEstadoCola.setText(titulo);
+        txtEstadoUrl.setText(detalle);
+        txtEstadoUrl.setVisibility(detalle == null || detalle.isEmpty() ? View.GONE : View.VISIBLE);
+        if (estado == ultimoEstado) return;   // el fondo solo se rehace si cambió el estado
+        ultimoEstado = estado;
+        int punto = estado == 1 ? 0xFF10B981 : estado == 2 ? 0xFFEF4444 : 0xFF94A3B8;
+        int fondo = estado == 1 ? 0xFFECFDF5 : estado == 2 ? 0xFFFEF2F2 : Color.WHITE;
+        int borde = estado == 1 ? 0xFFA7F3D0 : estado == 2 ? 0xFFFECACA : BORDE;
+        GradientDrawable p = new GradientDrawable();
+        p.setShape(GradientDrawable.OVAL);
+        p.setColor(punto);
+        puntoEstado.setBackground(p);
+        cajaEstado.setBackground(forma(fondo, 14, borde));
+        txtEstadoCola.setTextColor(estado == 1 ? 0xFF065F46 : estado == 2 ? 0xFF991B1B : GRIS);
+    }
+
+    /** Contadores Impresos/Errores/En cola, y el log en vivo. */
     private void actualizarContadoresYLog() {
         PrintQueueClient qc = PrintService.getStaticQueueClient();
-        if (txtContadores != null) {
-            if (qc == null) {
-                txtContadores.setText("Impresos: 0   ·   Errores: 0");
-            } else {
-                txtContadores.setText("Impresos: " + qc.getImpresos()
-                    + "   ·   Errores: " + qc.getErrores()
-                    + "        " + qc.getServerUrl());
-            }
+        if (txtImpresos != null) {
+            txtImpresos.setText(String.valueOf(qc == null ? 0 : qc.getImpresos()));
+            txtErrores.setText(String.valueOf(qc == null ? 0 : qc.getErrores()));
+            txtEnCola.setText(String.valueOf(qc == null ? 0 : qc.getQueue().size()));
         }
         if (txtLog != null && qc != null) {
             String log = qc.getLogText();
-            if (!log.equals(txtLog.getText().toString())) {
+            if (!log.isEmpty() && !log.equals(txtLog.getText().toString())) {
                 txtLog.setText(log);
                 if (scrollLog != null) scrollLog.post(() -> scrollLog.fullScroll(View.FOCUS_DOWN));
             }
@@ -481,30 +603,65 @@ public class PrinterProfilesActivity extends AppCompatActivity {
             .show();
     }
 
-    /** Fila de la tabla (5 columnas). Tap = seleccionar; Editar/Quitar/Probar actúan sobre ella. */
+    /** Tarjeta de una impresora. Tap = seleccionar (otro tap la suelta); Editar/Probar/Quitar actúan sobre ella. */
     private View construirFila(final PrinterProfile p, int index) {
         boolean sel = seleccionado != null && seleccionado.id.equals(p.id);
-        int bg = sel ? NAVY : (index % 2 == 0 ? Color.WHITE : 0xFFF3F6FB);
-        int fg = sel ? Color.WHITE : 0xFF1E293B;
-        int fg2 = sel ? 0xFFD8E2F0 : 0xFF64748B;
         boolean sinCola = p.queueCode == null || p.queueCode.isEmpty();
 
-        LinearLayout fila = new LinearLayout(this);
-        fila.setOrientation(LinearLayout.HORIZONTAL);
-        fila.setBackgroundColor(bg);
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(14), dp(12), dp(14), dp(12));
+        GradientDrawable fondo = forma(sel ? 0xFFEFF6FF : Color.WHITE, 14, 0);
+        fondo.setStroke(dp(sel ? 2 : 1), sel ? AZUL : BORDE);
+        card.setBackground(conToque(fondo, 0x222563EB));
+        card.setClickable(true);
 
-        fila.addView(celda(sinCola ? "⚠" : p.queueCode, 1f, false, sinCola && !sel ? ROJO : fg));
-        fila.addView(celda(vacioSi(p.empresa), 1.6f, false, fg));
-        fila.addView(celda(impresoraLabel(p), 1.8f, false, fg));
-        fila.addView(celda(vacioSi(p.nombre), 1.6f, false, fg));
-        fila.addView(celda(modoOpcionesLabel(p), 2.2f, false, fg2));
+        // Fila 1: descripción + cola
+        LinearLayout f1 = new LinearLayout(this);
+        f1.setGravity(Gravity.CENTER_VERTICAL);
+        TextView nombre = new TextView(this);
+        nombre.setText(p.nombre == null || p.nombre.isEmpty() ? impresoraLabel(p) : p.nombre);
+        nombre.setTextSize(15);
+        nombre.setTypeface(Typeface.DEFAULT_BOLD);
+        nombre.setTextColor(TEXTO);
+        f1.addView(nombre, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        f1.addView(chip(sinCola ? "⚠ Sin cola" : "Cola " + p.queueCode, sinCola ? ROJO : AZUL));
+        card.addView(f1);
 
-        fila.setOnClickListener(v -> {
-            seleccionado = p;
+        // Fila 2: transporte + destino
+        LinearLayout f2 = new LinearLayout(this);
+        f2.setGravity(Gravity.CENTER_VERTICAL);
+        f2.addView(chip(transporteLabel(p.transport), transporteColor(p.transport)));
+        TextView destino = new TextView(this);
+        destino.setText(destinoLabel(p));
+        destino.setTextSize(13);
+        destino.setTextColor(GRIS);
+        destino.setPadding(dp(8), 0, 0, 0);
+        f2.addView(destino);
+        LinearLayout.LayoutParams l2 = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        l2.topMargin = dp(8);
+        card.addView(f2, l2);
+
+        // Fila 3: empresa · modo/opciones
+        TextView extra = new TextView(this);
+        extra.setText("Empresa: " + vacioSi(p.empresa) + "   ·   " + modoOpcionesLabel(p));
+        extra.setTextSize(12);
+        extra.setTextColor(TEXTO2);
+        LinearLayout.LayoutParams l3 = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        l3.topMargin = dp(6);
+        card.addView(extra, l3);
+
+        card.setOnClickListener(v -> {
+            seleccionado = sel ? null : p;
             redibujar();
         });
-        if (sel) filaSelView = fila;
-        return fila;
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(10);
+        card.setLayoutParams(lp);
+        return card;
     }
 
     private String vacioSi(String s) { return (s == null || s.isEmpty()) ? "—" : s; }
@@ -534,9 +691,10 @@ public class PrinterProfilesActivity extends AppCompatActivity {
     private TextView chip(String text, int color) {
         TextView t = new TextView(this);
         t.setText(text);
-        t.setTextSize(9);
+        t.setTextSize(11);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
         t.setTextColor(Color.WHITE);
-        t.setPadding(dp(8), dp(3), dp(8), dp(3));
+        t.setPadding(dp(9), dp(3), dp(9), dp(3));
         GradientDrawable g = new GradientDrawable();
         g.setColor(color);
         g.setCornerRadius(dp(10));
