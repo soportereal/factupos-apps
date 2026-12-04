@@ -320,6 +320,7 @@ public class RastreoService extends Service implements LocationListener {
                 if (r.ok()) {
                     Cola.de(c).borrarHasta((Long) l[1]);
                     Config.ultimoEnvio(c, System.currentTimeMillis());
+                    Config.sumarEnviados(c, puntos.length());
                     continue;
                 }
                 if (r.codigo == 401) {                      // token anulado o usuario inactivo: se deja de registrar

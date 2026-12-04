@@ -40,7 +40,7 @@ public class Actualizar {
 
     static final String URL_CATALOGO = "https://soportereal.com/descarga/catalogo_android.php";
     static final String ID = "gps";
-    static final long CADA_MS = 6L * 60 * 60 * 1000;
+    static final long CADA_MS = 60L * 60 * 1000;   // #4163: 1 h (antes 6 h): la versión nueva llega antes
     static final String CANAL = "actualizar";
     static final int ICONO = R.drawable.ic_pin, AVISO_ABRIR = 4007;
     private static volatile boolean trabajando = false;
@@ -78,6 +78,45 @@ public class Actualizar {
         }).start();
     }
 
+    /** Lo que el ícono ↻ le va contando a la pantalla. */
+    interface Aviso { void decir(String texto); }
+
+    /** Ícono ↻ (#4163, como en FactuPOS Print): revisa YA y, si hay versión nueva, la baja e instala sola; va contando qué pasa. */
+    static void buscarAhora(final android.app.Activity a, final Aviso aviso) {
+        final Context c = a.getApplicationContext();
+        if (trabajando) { aviso.decir("Ya se está buscando la actualización…"); return; }
+        if (!puedeInstalar(c)) { exigir(a); return; }
+        trabajando = true;
+        aviso.decir("Buscando actualización…");
+        new Thread(() -> {
+            String msg;
+            try {
+                p(c).edit().putLong("ultima", System.currentTimeMillis()).apply();
+                final JSONObject app = publicada();
+                if (app == null) {
+                    msg = "No se pudo consultar si hay versión nueva. Revise el internet e intente de nuevo.";
+                } else if (app.optLong("versionCode", 0) <= instalada(c)) {
+                    msg = "Ya tiene la última versión.";
+                } else {
+                    String url = app.optString("url", "");
+                    if (!url.startsWith("https://")) {
+                        msg = "El catálogo no trae la descarga de FactuPOS GPS.";
+                    } else {
+                        a.runOnUiThread(() -> aviso.decir("Bajando la versión " + app.optString("version", "nueva") + "…"));
+                        instalar(c, url);
+                        msg = "Instalando la versión " + app.optString("version", "nueva") + ". La app se cierra y se vuelve a abrir sola.";
+                    }
+                }
+            } catch (Exception e) {
+                msg = "No se pudo actualizar (" + e.getMessage() + "). Intente de nuevo.";
+            } finally {
+                trabajando = false;
+            }
+            final String m = msg;
+            a.runOnUiThread(() -> aviso.decir(m));
+        }).start();
+    }
+
     static long instalada(Context c) {
         try {
             PackageInfo pi = c.getPackageManager().getPackageInfo(c.getPackageName(), 0);
@@ -112,7 +151,8 @@ public class Actualizar {
             conn.setConnectTimeout(15000);
             conn.setReadTimeout(90000);
             conn.setUseCaches(false);
-            if (conn.getResponseCode() != 200) return;
+            int code = conn.getResponseCode();
+            if (code != 200) throw new Exception("la descarga respondió " + code);
             try (InputStream in = conn.getInputStream(); OutputStream out = new FileOutputStream(apk)) { copiar(in, out); }
         } finally {
             conn.disconnect();

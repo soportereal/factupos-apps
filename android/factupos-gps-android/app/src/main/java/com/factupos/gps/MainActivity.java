@@ -42,16 +42,26 @@ import java.util.Locale;
  */
 public class MainActivity extends Activity {
 
-    static final int AZUL = 0xFF1A4D80, VERDE = 0xFF16A34A, AMBAR = 0xFFB45309, GRIS = 0xFF64748B, ROJO = 0xFFDC2626, FONDO = 0xFFEEF3FA;
+    // Paleta 1.5.0 (#4163): la misma de FactuPOS Print 3.9.9 — degradado azul, tarjetas blancas redondeadas.
+    static final int AZUL = 0xFF2563EB, VERDE = 0xFF059669, AMBAR = 0xFFB45309, GRIS = 0xFF64748B, ROJO = 0xFFDC2626, FONDO = 0xFFF1F5F9;
+    static final int NAVY = 0xFF0F2A4A, NAVY2 = 0xFF1E40AF, TEXTO = 0xFF0F172A, BORDE = 0xFFE2E8F0;
     static final int PIDE_UBICACION = 1, PIDE_NOTIF = 2, PIDE_FONDO = 3;
 
     private LinearLayout raiz;
     private boolean ocupado = false;
+    // «¿Está mandando?» (#4163): se refresca solo cada 20 s sin rearmar la pantalla.
+    private LinearLayout cajaVeredicto;
+    private View puntoVeredicto;
+    private TextView txtVeredicto, txtVeredictoDet, txtUltPunto, txtUltEnvio, txtHoy, txtPend;
+    private final android.os.Handler reloj = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable tic = new Runnable() {
+        @Override public void run() { refrescarMandando(); reloj.postDelayed(this, 20000); }
+    };
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
-        getWindow().setStatusBarColor(AZUL);
+        getWindow().setStatusBarColor(NAVY);
         ScrollView sv = new ScrollView(this);
         sv.setFitsSystemWindows(true);          // targetSdk 35 dibuja de borde a borde: que no quede bajo la barra
         sv.setBackgroundColor(FONDO);
@@ -71,11 +81,14 @@ public class MainActivity extends Activity {
         if (Config.activo(this) && tienePermiso()) RastreoService.arrancar(this);
         if (!Config.token(this).isEmpty()) Actualizar.revisar(this, true);   // al abrir: ¿hay versión nueva?
         pintar();
+        reloj.removeCallbacks(tic);
+        reloj.postDelayed(tic, 20000);
     }
 
     @Override
     protected void onPause() {
         Actualizar.marcarAbierta(this, false);
+        reloj.removeCallbacks(tic);
         RastreoService.alCambiar = null;
         super.onPause();
     }
@@ -84,26 +97,51 @@ public class MainActivity extends Activity {
 
     void pintar() {
         raiz.removeAllViews();
+        cajaVeredicto = null;
         encabezado();
         if (Config.token(this).isEmpty()) pantallaToken();
         else pantallaPrincipal();
     }
 
+    /** Encabezado con degradado: logo, «GPS», la versión en una pastilla y el ícono ↻ de actualizar (#4163). */
     private void encabezado() {
         LinearLayout h = new LinearLayout(this);
         h.setOrientation(LinearLayout.HORIZONTAL);
         h.setGravity(Gravity.CENTER_VERTICAL);
-        h.setBackgroundColor(AZUL);
-        h.setPadding(dp(16), dp(14), dp(16), dp(14));
+        GradientDrawable deg = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{NAVY, NAVY2});
+        deg.setCornerRadii(new float[]{0, 0, 0, 0, dp(22), dp(22), dp(22), dp(22)});
+        h.setBackground(deg);
+        h.setPadding(dp(18), dp(16), dp(16), dp(18));
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout fila = new LinearLayout(this);
+        fila.setGravity(Gravity.CENTER_VERTICAL);
         ImageView logo = new ImageView(this);
         logo.setImageResource(R.drawable.logo_factupos);
         logo.setAdjustViewBounds(true);
-        h.addView(logo, new LinearLayout.LayoutParams(dp(110), dp(36)));
-        String ver = "";
-        try { ver = "  v" + getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception ignored) { }
-        TextView t = texto("GPS" + ver, 20, Color.WHITE, true);   // dueño 3-dic (#4129): la versión al lado del título
+        fila.addView(logo, new LinearLayout.LayoutParams(dp(110), dp(36)));
+        TextView t = texto("GPS", 22, Color.WHITE, true);
         t.setPadding(dp(10), 0, 0, 0);
-        h.addView(t);
+        fila.addView(t);
+        col.addView(fila);
+        String ver = "";
+        try { ver = "v" + getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception ignored) { }
+        TextView pv = texto(ver, 11, 0xFFDBEAFE, true);     // dueño 3-dic (#4129): la versión a la vista
+        pv.setPadding(dp(10), dp(4), dp(10), dp(4));
+        pv.setBackground(forma(0x26FFFFFF, 20, 0));
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-2, -2);
+        plp.topMargin = dp(8);
+        col.addView(pv, plp);
+        h.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        TextView act = texto("\u21BB\uFE0E", 22, Color.WHITE, false);
+        act.setGravity(Gravity.CENTER);
+        act.setBackground(conToque(forma(0x26FFFFFF, 14, 0), 0x40FFFFFF));
+        act.setContentDescription("Buscar actualización");
+        act.setClickable(true);
+        act.setOnClickListener(v -> Actualizar.buscarAhora(this, this::aviso));
+        h.addView(act, new LinearLayout.LayoutParams(dp(46), dp(46)));
         raiz.addView(h);
     }
 
@@ -155,48 +193,75 @@ public class MainActivity extends Activity {
 
     private void pantallaPrincipal() {
         LinearLayout q = tarjeta();
-        q.addView(texto(Config.usuario(this), 18, AZUL, true));
+        q.addView(texto(Config.usuario(this), 18, TEXTO, true));
         q.addView(texto(Config.empresa(this), 14, GRIS, false));
-        q.addView(espacio(12));
-        String estado; int color;
-        if (!Config.activo(this)) { estado = "DETENIDO · el token fue rechazado"; color = ROJO; }
-        else if (!tienePermiso()) { estado = "FALTA EL PERMISO DE UBICACIÓN"; color = ROJO; }
-        else { estado = "REGISTRANDO EL RECORRIDO"; color = VERDE; }
-        TextView e = texto(estado, 16, Color.WHITE, true);
-        e.setGravity(Gravity.CENTER);
-        e.setPadding(dp(10), dp(12), dp(10), dp(12));
-        e.setBackground(redondo(color));
-        q.addView(e);
         if (!Config.activo(this)) {
-            q.addView(espacio(8));
+            q.addView(espacio(10));
             q.addView(boton("Volver a intentar", AZUL, v -> { Config.activo(this, true); activar(); }));
         }
-        error(q);
 
+        mandando();
         permisos();
         fabricante();
 
         LinearLayout hz = tarjeta();
-        hz.addView(texto("Cada cuánto se toma la ubicación", 16, AZUL, true));
-        hz.addView(espacio(6));
+        hz.addView(texto("Cada cuánto se toma la ubicación", 16, TEXTO, true));
+        hz.addView(espacio(8));
         LinearLayout iv = new LinearLayout(this);
+        iv.setPadding(dp(4), dp(4), dp(4), dp(4));
+        iv.setBackground(forma(0xFFF1F5F9, 12, 0));
         int it = Config.intervalo(this);
-        iv.addView(boton("30 segundos", it == 30 ? AZUL : 0xFFCBD5E1, v -> intervalo(30)), new LinearLayout.LayoutParams(0, dp(44), 1f));
-        iv.addView(espacio(8));
-        iv.addView(boton("60 segundos", it == 60 ? AZUL : 0xFFCBD5E1, v -> intervalo(60)), new LinearLayout.LayoutParams(0, dp(44), 1f));
+        iv.addView(segmento("30 segundos", it == 30, v -> intervalo(30)), new LinearLayout.LayoutParams(0, dp(40), 1f));
+        iv.addView(segmento("60 segundos", it == 60, v -> intervalo(60)), new LinearLayout.LayoutParams(0, dp(40), 1f));
         hz.addView(iv);
-        hz.addView(espacio(6));
+        hz.addView(espacio(8));
         hz.addView(texto("Solo guarda un punto nuevo si se movió más de 5 metros. En el mismo lugar guarda uno cada 15 minutos para saber que el teléfono sigue encendido.", 12, GRIS, false));
 
-        LinearLayout en = tarjeta();
-        int pend = Cola.de(this).pendientes();
-        long ult = Config.ultimoEnvio(this);
-        en.addView(texto("Envíos", 16, AZUL, true));
-        en.addView(texto((pend == 0 ? "Todo enviado" : pend + " puntos guardados en el teléfono por enviar")
-                + (ult > 0 ? " · último envío " + new SimpleDateFormat("d/M HH:mm", Locale.US).format(new Date(ult)) : ""), 14, GRIS, false));
-        if (pend > 0) {
-            en.addView(espacio(8));
-            en.addView(boton("Enviar ahora", AZUL, v -> {
+        // Dueño (27-nov-2026): «debería ser ocultar porque la aplicación debe estar abierta siempre»
+        LinearLayout oc = tarjeta();
+        oc.addView(boton("Ocultar", AZUL, v -> ocultar()));
+        oc.addView(espacio(6));
+        oc.addView(texto("Quita esta pantalla de la vista. FactuPOS GPS sigue registrando por detrás (el aviso queda en la barra).", 12, GRIS, false));
+        oc.addView(espacio(14));
+        oc.addView(botonBorde("Cambiar el token", GRIS, v -> cambiarToken()));
+        raiz.addView(espacio(24));
+    }
+
+    /**
+     * «¿Está mandando las ubicaciones?» (dueño, 4-dic-2026, #4163: «que se vea si realmente está mandando»). Veredicto en
+     * color según el último envío que el SERVIDOR aceptó: quieto, el latido de 15 min igual manda, así que más de 20 min
+     * sin envío ya es aviso y más de 45 min es que no está mandando.
+     */
+    private void mandando() {
+        LinearLayout c = tarjeta();
+        c.addView(texto("¿Está mandando las ubicaciones?", 16, TEXTO, true));
+        c.addView(espacio(10));
+
+        cajaVeredicto = new LinearLayout(this);
+        cajaVeredicto.setGravity(Gravity.CENTER_VERTICAL);
+        cajaVeredicto.setPadding(dp(14), dp(12), dp(14), dp(12));
+        puntoVeredicto = new View(this);
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(dp(12), dp(12));
+        plp.setMarginEnd(dp(12));
+        cajaVeredicto.addView(puntoVeredicto, plp);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        txtVeredicto = texto("", 16, TEXTO, true);
+        txtVeredictoDet = texto("", 13, GRIS, false);
+        col.addView(txtVeredicto);
+        col.addView(txtVeredictoDet);
+        cajaVeredicto.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
+        c.addView(cajaVeredicto);
+
+        c.addView(espacio(8));
+        txtUltPunto = dato(c, "Último punto tomado");
+        txtUltEnvio = dato(c, "Último envío al servidor");
+        txtHoy      = dato(c, "Ubicaciones enviadas hoy");
+        txtPend     = dato(c, "Guardadas por enviar");
+
+        if (Cola.de(this).pendientes() > 0) {
+            c.addView(espacio(10));
+            c.addView(boton("Enviar ahora", AZUL, v -> {
                 if (ocupado) return;
                 ocupado = true;
                 aviso("Enviando…");
@@ -206,15 +271,77 @@ public class MainActivity extends Activity {
                 }).start();
             }));
         }
-        en.addView(espacio(16));
-        en.addView(boton("Cambiar el token", 0xFF94A3B8, v -> cambiarToken()));
+        refrescarMandando();
+    }
 
-        // Dueño (27-nov-2026): «debería ser ocultar porque la aplicación debe estar abierta siempre»
-        LinearLayout oc = tarjeta();
-        oc.addView(boton("Ocultar", AZUL, v -> ocultar()));
-        oc.addView(espacio(4));
-        oc.addView(texto("Quita esta pantalla de la vista. FactuPOS GPS sigue registrando por detrás (el aviso queda en la barra).", 12, GRIS, false));
-        raiz.addView(espacio(24));
+    /** Renglón «rótulo ........ valor» de la tarjeta de envíos; devuelve el TextView del valor. */
+    private TextView dato(LinearLayout c, String rotulo) {
+        LinearLayout f = new LinearLayout(this);
+        f.setGravity(Gravity.CENTER_VERTICAL);
+        f.setPadding(0, dp(8), 0, dp(8));
+        f.addView(texto(rotulo, 13, GRIS, false), new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView v = texto("—", 14, TEXTO, true);
+        v.setGravity(Gravity.END);
+        f.addView(v);
+        c.addView(f);
+        View linea = new View(this);
+        linea.setBackgroundColor(0xFFF1F5F9);
+        c.addView(linea, new LinearLayout.LayoutParams(-1, dp(1)));
+        return v;
+    }
+
+    /** Vuelve a calcular el veredicto y los datos (cada 20 s y al pintar). */
+    private void refrescarMandando() {
+        if (cajaVeredicto == null) return;
+        long ahora = System.currentTimeMillis();
+        long punto = getSharedPreferences("ultimo", MODE_PRIVATE).getLong("t", 0);
+        long envio = Config.ultimoEnvio(this);
+        int pend = Cola.de(this).pendientes();
+        String err = Config.error(this);
+
+        int nivel; String titulo, detalle;                 // nivel: 0 verde · 1 ámbar · 2 rojo
+        long min = envio > 0 ? (ahora - envio) / 60000 : -1;
+        if (!Config.activo(this))            { nivel = 2; titulo = "No está mandando"; detalle = "El servidor rechazó el token. Toque «Volver a intentar» o cambie el token."; }
+        else if (!tienePermiso())            { nivel = 2; titulo = "No está tomando ubicaciones"; detalle = "Falta el permiso de ubicación."; }
+        else if (envio == 0)                 { nivel = 1; titulo = "Todavía no ha mandado ninguna"; detalle = pend > 0 ? pend + " guardadas, esperando para enviar." : "Esperando el primer punto."; }
+        else if (min <= 20)                  { nivel = 0; titulo = "Sí, está mandando bien"; detalle = "El servidor recibió la última " + hace(envio).toLowerCase(Locale.ROOT) + "."; }
+        else if (min <= 45)                  { nivel = 1; titulo = "Hace " + min + " min que no manda"; detalle = pend > 0 ? "Tiene " + pend + " guardadas; se reintenta solo." : "Puede ser que el teléfono esté sin señal."; }
+        else                                 { nivel = 2; titulo = "No está mandando"; detalle = "Último envío " + hace(envio).toLowerCase(Locale.ROOT) + "."; }
+        if (nivel > 0 && !err.isEmpty()) detalle += "\n⚠ " + err;
+
+        int col  = nivel == 0 ? 0xFF10B981 : nivel == 1 ? 0xFFF59E0B : 0xFFEF4444;
+        int bg   = nivel == 0 ? 0xFFECFDF5 : nivel == 1 ? 0xFFFFFBEB : 0xFFFEF2F2;
+        int bord = nivel == 0 ? 0xFFA7F3D0 : nivel == 1 ? 0xFFFDE68A : 0xFFFECACA;
+        int txt  = nivel == 0 ? 0xFF065F46 : nivel == 1 ? 0xFF92400E : 0xFF991B1B;
+        GradientDrawable p = new GradientDrawable();
+        p.setShape(GradientDrawable.OVAL);
+        p.setColor(col);
+        puntoVeredicto.setBackground(p);
+        cajaVeredicto.setBackground(forma(bg, 12, bord));
+        txtVeredicto.setText(titulo);
+        txtVeredicto.setTextColor(txt);
+        txtVeredictoDet.setText(detalle);
+
+        txtUltPunto.setText(punto > 0 ? hora(punto) + " · " + hace(punto) : "—");
+        txtUltEnvio.setText(envio > 0 ? hora(envio) + " · " + hace(envio) : "Nunca");
+        txtHoy.setText(String.valueOf(Config.enviadosHoy(this)));
+        txtPend.setText(pend == 0 ? "Ninguna" : String.valueOf(pend));
+        txtPend.setTextColor(pend == 0 ? VERDE : pend >= 10 ? AMBAR : TEXTO);
+    }
+
+    private String hora(long t) {
+        boolean hoy = new SimpleDateFormat("yyyyMMdd", Locale.US).format(new Date(t))
+                .equals(new SimpleDateFormat("yyyyMMdd", Locale.US).format(new Date()));
+        return new SimpleDateFormat(hoy ? "h:mm a" : "d/M h:mm a", new Locale("es", "CR")).format(new Date(t));
+    }
+
+    private String hace(long t) {
+        long m = Math.max(0, (System.currentTimeMillis() - t) / 60000);
+        if (m < 1) return "Hace un momento";
+        if (m < 60) return "Hace " + m + " min";
+        long h = m / 60;
+        if (h < 24) return "Hace " + h + " h" + (m % 60 > 0 ? " " + (m % 60) + " min" : "");
+        return "Hace " + (h / 24) + " días";
     }
 
     /** Lo que Android necesita para registrar con la pantalla apagada; cada cosa con su botón. */
@@ -362,13 +489,9 @@ public class MainActivity extends Activity {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
         c.setPadding(dp(16), dp(14), dp(16), dp(14));
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(Color.WHITE);
-        g.setCornerRadius(dp(10));
-        g.setStroke(dp(1), 0xFFD8E2EE);
-        c.setBackground(g);
+        c.setBackground(forma(Color.WHITE, 16, BORDE));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.setMargins(dp(12), dp(12), dp(12), 0);
+        lp.setMargins(dp(16), dp(14), dp(16), 0);
         raiz.addView(c, lp);
         return c;
     }
@@ -382,22 +505,55 @@ public class MainActivity extends Activity {
         return t;
     }
 
+    /** Botón plano redondeado, sin la sombra gris de Android y con efecto de toque. */
     private Button boton(String s, int color, View.OnClickListener l) {
+        Button b = base(s, l);
+        b.setTextColor(Color.WHITE);
+        b.setBackground(conToque(forma(color, 12, 0), 0x40FFFFFF));
+        return b;
+    }
+
+    /** Variante con borde: para lo que no es la acción principal. */
+    private Button botonBorde(String s, int color, View.OnClickListener l) {
+        Button b = base(s, l);
+        b.setTextColor(color);
+        b.setBackground(conToque(forma(Color.WHITE, 12, (color & 0x00FFFFFF) | 0x66000000), (color & 0x00FFFFFF) | 0x33000000));
+        return b;
+    }
+
+    private Button base(String s, View.OnClickListener l) {
         Button b = new Button(this);
         b.setText(s);
         b.setAllCaps(false);
         b.setTextSize(15);
-        b.setTextColor(color == 0xFFCBD5E1 ? 0xFF0F2438 : Color.WHITE);
-        b.setBackground(redondo(color));
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setStateListAnimator(null);
+        b.setMinHeight(0); b.setMinimumHeight(0);
+        b.setPadding(dp(12), dp(13), dp(12), dp(13));
         b.setOnClickListener(l);
         return b;
     }
 
-    private GradientDrawable redondo(int color) {
+    /** Opción de un selector de dos (30 s / 60 s): la elegida, blanca con letra azul. */
+    private TextView segmento(String s, boolean elegido, View.OnClickListener l) {
+        TextView t = texto(s, 14, elegido ? AZUL : GRIS, elegido);
+        t.setGravity(Gravity.CENTER);
+        t.setBackground(conToque(forma(elegido ? Color.WHITE : 0x00FFFFFF, 10, elegido ? BORDE : 0), 0x222563EB));
+        t.setClickable(true);
+        t.setOnClickListener(l);
+        return t;
+    }
+
+    private GradientDrawable forma(int color, int radio, int borde) {
         GradientDrawable g = new GradientDrawable();
         g.setColor(color);
-        g.setCornerRadius(dp(8));
+        g.setCornerRadius(dp(radio));
+        if (borde != 0) g.setStroke(dp(1), borde);
         return g;
+    }
+
+    private android.graphics.drawable.Drawable conToque(android.graphics.drawable.Drawable fondo, int toque) {
+        return new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(toque), fondo, null);
     }
 
     private View espacio(int d) {

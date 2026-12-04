@@ -40,5 +40,15 @@ public class Config {
     static void activo(Context c, boolean v) { p(c).edit().putBoolean("activo", v).apply(); }
     static void intervalo(Context c, int v) { p(c).edit().putInt("intervalo", v).apply(); }
     static void ultimoEnvio(Context c, long v) { p(c).edit().putLong("ultimo_envio", v).apply(); }
+    /** #4163: puntos que el servidor aceptó HOY (se reinicia al cambiar el día). Lo muestra «¿Está mandando?». */
+    static int enviadosHoy(Context c) {
+        return hoy().equals(p(c).getString("env_dia", "")) ? p(c).getInt("env_n", 0) : 0;
+    }
+    static void sumarEnviados(Context c, int n) {
+        p(c).edit().putString("env_dia", hoy()).putInt("env_n", enviadosHoy(c) + n).apply();
+    }
+    private static String hoy() {
+        return new java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(new java.util.Date());
+    }
     static void error(Context c, String v) { p(c).edit().putString("error", v == null ? "" : v).apply(); }
 }
