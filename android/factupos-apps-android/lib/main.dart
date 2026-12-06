@@ -53,6 +53,7 @@ class _EstadoApps extends State<PantallaApps> with WidgetsBindingObserver {
   String _error = '';
   bool _es32 = false;
   final Map<String, String> _avance = {}; // id → «Bajando 40 %» mientras baja
+  final Set<String> _abiertas = {}; // #4201: apps con el detalle abierto (toque en la fila)
   bool get _ocupado => _avance.isNotEmpty;
 
   @override
@@ -319,84 +320,112 @@ class _EstadoApps extends State<PantallaApps> with WidgetsBindingObserver {
     _ => Icons.android,
   };
 
+  /// #4201 (dueño 6-dic-2026): la lista va COMPACTA — una fila por app (ícono, nombre y estado) — y el detalle
+  /// (descripción y botones) se abre solo al tocarla. Así casi siempre caben todas en una sola pantalla.
+  /// La que tiene actualización o está bajando muestra su acción en la fila, sin tener que abrirla.
   Widget _tarjeta(AppCat a) {
     final i = _inst[a.paquete];
     final est = estadoDe(a, i);
     final avance = _avance[a.id];
-    final linea = switch (est) {
-      Estado.noInstalada => 'Versión ${a.version}${a.tamano > 0 ? ' · ${megas(a.tamano)}' : ''}',
-      Estado.alDia => 'Instalada ${i!.version} · al día',
-      Estado.actualizar => 'Instalada ${i!.version} → nueva ${a.version}',
-    };
-    Widget boton;
-    if (avance != null) {
-      boton = Text(avance, style: const TextStyle(fontWeight: FontWeight.w600, color: Marca.navy));
-    } else {
-      boton = Wrap(
-        spacing: 6,
-        children: [
-          if (est == Estado.noInstalada)
-            FilledButton(onPressed: _ocupado ? null : () => _instalar(a), child: const Text('Instalar'))
-          else ...[
-            if (est == Estado.actualizar)
-              FilledButton(
-                style: FilledButton.styleFrom(backgroundColor: Marca.verde),
-                onPressed: _ocupado ? null : () => _instalar(a),
-                child: const Text('Actualizar'),
-              ),
-            if (a.id != 'apps') OutlinedButton(onPressed: () => _abrir(a), child: const Text('Abrir')),
-            if (a.id != 'apps')
-              IconButton(
-                tooltip: 'Desinstalar',
-                onPressed: _ocupado ? null : () => _desinstalar(a),
-                icon: const Icon(Icons.delete_outline, color: Marca.tintaSuave),
-              ),
-          ],
-        ],
+    final abierta = _abiertas.contains(a.id);
+    final linea = avance ??
+        switch (est) {
+          Estado.noInstalada => 'No instalada · ${a.version}${a.tamano > 0 ? ' · ${megas(a.tamano)}' : ''}',
+          Estado.alDia => 'Instalada ${i!.version} · al día',
+          Estado.actualizar => 'Instalada ${i!.version} → nueva ${a.version}',
+        };
+    final colorLinea = avance != null
+        ? Marca.navy
+        : est == Estado.actualizar
+        ? Marca.verde
+        : Marca.tintaSuave;
+    Widget? accionFila;
+    if (avance == null && est == Estado.actualizar && !abierta) {
+      accionFila = FilledButton(
+        style: FilledButton.styleFrom(
+          backgroundColor: Marca.verde,
+          visualDensity: VisualDensity.compact,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+        ),
+        onPressed: _ocupado ? null : () => _instalar(a),
+        child: const Text('Actualizar'),
       );
     }
-    return Card(
-      margin: const EdgeInsets.fromLTRB(14, 4, 14, 4),
-      elevation: 0,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: const BorderSide(color: Color(0xFFE2E8F0))),
-      color: Colors.white,
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(color: const Color(0xFFE8EEF8), borderRadius: BorderRadius.circular(12)),
-              child: Icon(_icono(a.id), color: Marca.navy),
+    final botones = Wrap(
+      spacing: 6,
+      runSpacing: 4,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        if (est == Estado.noInstalada)
+          FilledButton(onPressed: _ocupado ? null : () => _instalar(a), child: const Text('Instalar'))
+        else ...[
+          if (est == Estado.actualizar)
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: Marca.verde),
+              onPressed: _ocupado ? null : () => _instalar(a),
+              child: const Text('Actualizar'),
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+          if (a.id != 'apps') OutlinedButton(onPressed: () => _abrir(a), child: const Text('Abrir')),
+          if (a.id != 'apps')
+            IconButton(
+              tooltip: 'Desinstalar',
+              onPressed: _ocupado ? null : () => _desinstalar(a),
+              icon: const Icon(Icons.delete_outline, color: Marca.tintaSuave),
+            ),
+        ],
+      ],
+    );
+    return Card(
+      margin: const EdgeInsets.fromLTRB(14, 3, 14, 3),
+      elevation: 0,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: const BorderSide(color: Color(0xFFE2E8F0))),
+      color: Colors.white,
+      child: InkWell(
+        onTap: () => setState(() => abierta ? _abiertas.remove(a.id) : _abiertas.add(a.id)),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
                 children: [
-                  Text(a.nombre, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-                  if (a.desc.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 2),
-                      child: Text(a.desc, style: const TextStyle(fontSize: 13, color: Marca.tintaSuave)),
-                    ),
-                  const SizedBox(height: 6),
-                  Text(
-                    linea,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: est == Estado.actualizar ? Marca.verde : Marca.tintaSuave,
+                  Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(color: const Color(0xFFE8EEF8), borderRadius: BorderRadius.circular(10)),
+                    child: Icon(_icono(a.id), color: Marca.navy, size: 20),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(a.nombre, maxLines: 1, overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                        Text(linea, maxLines: 1, overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: colorLinea)),
+                      ],
                     ),
                   ),
-                  const SizedBox(height: 8),
-                  boton,
+                  ?accionFila,
+                  Icon(abierta ? Icons.expand_less : Icons.expand_more, color: Marca.tintaSuave),
                 ],
               ),
-            ),
-          ],
+              if (abierta)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(48, 6, 6, 2),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (a.desc.isNotEmpty)
+                        Text(a.desc, style: const TextStyle(fontSize: 13, color: Marca.tintaSuave)),
+                      if (avance == null) ...[const SizedBox(height: 8), botones],
+                    ],
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );
