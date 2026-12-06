@@ -45,6 +45,7 @@ extension _DetalleMovil on _EstadoCaja {
         continue;
       }
       final c = ((l['cantidad'] as num?) ?? 1).toDouble();
+      final antes = doc.lineas.length;
       final msg = await _fmAgregarDesde(
         art,
         c == c.truncateToDouble() ? '${c.toInt()}' : '$c',
@@ -52,6 +53,10 @@ extension _DetalleMovil on _EstadoCaja {
         ((l['tipoPrecio'] as num?) ?? 1).toInt(),
       );
       if (msg.isNotEmpty) n++;
+      final serie = '${l['serie'] ?? ''}'.trim(); // «Detalle / Serie», como el clonar de la web
+      if (serie.isNotEmpty && doc.lineas.length > antes && _sel >= 0) {
+        doc.lineas[_sel].serie = serie;
+      }
     }
     _aviso(
       'Clonada: $n ${n == 1 ? 'línea' : 'líneas'} con los precios de hoy${faltan > 0 ? ' · $faltan ya no están en el equipo' : ''}. «Guardar» la deja como cotización.',

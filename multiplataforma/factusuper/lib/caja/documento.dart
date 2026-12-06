@@ -118,6 +118,16 @@ class Documento {
   /// La venta vino de una proforma de este equipo (MV-114): al facturarla sale de la lista.
   String? proformaOrigen;
 
+  /// FactuMóvil: las líneas con control de lote no se facturan sin su lote (#3957; el lote se elige con internet).
+  bool exigirLote = false;
+
+  /// La venta se abrió de una cotización/pedido del SERVIDOR (#3957 F3): al facturarla, el servidor la pasa a histórico.
+  String? cotizacionServidor;
+
+  /// CANJE DE PUNTOS (#3957, MFM-PTS): cómo estaba la venta cuando se aplicaron. Si después cambia (cantidad, precio,
+  /// descuento, una línea más o menos, otro cliente), el canje ya no corresponde y la venta no se cobra hasta revisarlo.
+  String puntosFirma = '';
+
   Documento(this.datos, this.cajero);
 
   Decimales get dec => datos.decimales;
@@ -128,6 +138,8 @@ class Documento {
     'medioPago': medioPago,
     'notas': notas,
     'proformaOrigen': ?proformaOrigen,
+    'cotizacionServidor': ?cotizacionServidor,
+    if (puntosFirma.isNotEmpty) 'puntosFirma': puntosFirma,
     'lineas': [for (final l in lineas) lineaAMapa(l)],
   };
 
@@ -148,6 +160,10 @@ class Documento {
     proformaOrigen = _t(m['proformaOrigen']).isEmpty
         ? null
         : _t(m['proformaOrigen']);
+    cotizacionServidor = _t(m['cotizacionServidor']).isEmpty
+        ? null
+        : _t(m['cotizacionServidor']);
+    puntosFirma = _t(m['puntosFirma']);
     lineas.forEach(_calc);
   }
 
@@ -157,6 +173,70 @@ class Documento {
     medioPago = '01';
     notas = '';
     proformaOrigen = null;
+    cotizacionServidor = null;
+    puntosFirma = '';
+  }
+
+  // ═══ CANJE DE PUNTOS (MFM-PTS) — el plan lo arma el servidor con la lógica de la web (puntos_paso.php) ═══
+
+  int get puntosCanjeados => lineas.fold(0, (a, l) => a + l.canjePuntos);
+  double get puntosMonto => lineas.fold(
+    0.0,
+    (a, l) => a + (l.canjePuntos > 0 ? l.descuentoMonto - l.canjeOtros : 0),
+  );
+
+  /// La venta tal como pesa para el canje: cliente + cada línea (artículo, cantidad, precio, nivel, descuento, IVA).
+  String firmaPuntos() => [
+    _t(cliente['codigo']).toUpperCase(),
+    for (final l in lineas)
+      '${l.codigo}|${l.cantidad}|${l.precio}|${l.nivel}|${r2(l.descuentoMonto)}|${l.tarifa}|${l.exo != null}',
+  ].join('#');
+
+  /// ¿Hay canje y la venta cambió después de aplicarlo?
+  bool get puntosVencidos =>
+      puntosCanjeados > 0 && firmaPuntos() != puntosFirma;
+
+  /// Aplica el plan del servidor: [{numeroLinea, puntos, otros, descuentoMonto}]. La venta tiene que estar SIN canje.
+  void puntosAplicar(List<Map<String, dynamic>> plan) {
+    for (final p in plan) {
+      final i = _n(p['numeroLinea']).toInt() - 1;
+      final pts = _n(p['puntos']).toInt();
+      if (i < 0 || i >= lineas.length || pts <= 0) continue;
+      final l = lineas[i];
+      l
+        ..canjeDescAntes = l.descuento
+        ..canjeMontoAntes = l.descMonto
+        ..canjePuntos = pts
+        ..canjeOtros = _n(p['otros'])
+        ..descMonto = _n(p['descuentoMonto']);
+      _calc(l);
+    }
+    puntosFirma = puntosCanjeados > 0 ? firmaPuntos() : '';
+  }
+
+  /// Quita el canje: cada línea vuelve al descuento que tenía. → el plan que tenía (para volver a ponerlo).
+  List<Map<String, dynamic>> puntosQuitar() {
+    final antes = <Map<String, dynamic>>[];
+    for (var i = 0; i < lineas.length; i++) {
+      final l = lineas[i];
+      if (l.canjePuntos <= 0) continue;
+      antes.add({
+        'numeroLinea': i + 1,
+        'puntos': l.canjePuntos,
+        'otros': l.canjeOtros,
+        'descuentoMonto': l.descuentoMonto,
+      });
+      l
+        ..descMonto = l.canjeMontoAntes
+        ..descuento = l.canjeDescAntes
+        ..canjePuntos = 0
+        ..canjeOtros = 0
+        ..canjeMontoAntes = null
+        ..canjeDescAntes = 0;
+      _calc(l);
+    }
+    puntosFirma = '';
+    return antes;
   }
 
   /// FDF:407 — param 57 = 1 → siempre el de la estación; si no, el del cliente (no SN, > 0); si no, el de la estación.
@@ -442,7 +522,8 @@ class Documento {
     final avisos = <String>[];
     if (nivel > 0 && nivel != lineas[i].nivel) {
       final r = cambiarNivel(i, nivel);
-      if (!r.$1) avisos.add('P$nivel ya no tiene precio: queda el P${lineas[i].nivel}');
+      if (!r.$1)
+        avisos.add('P$nivel ya no tiene precio: queda el P${lineas[i].nivel}');
     }
     final l = lineas[i];
     if (precio > 0) l.precio = redondear(precio, 5);
@@ -663,7 +744,12 @@ class Documento {
   /// Cambiar el cliente — como FactuDesk: NO recalcula las líneas que ya están; las nuevas toman su nivel/descuento.
   /// Las exoneraciones se quitan (eran del cliente anterior).
   void asignarCliente(Map<String, dynamic>? c) {
+    final antes = _t(cliente['codigo']).toUpperCase();
     cliente = c == null ? Map.of(clienteContado) : Map.of(c);
+    // Los puntos eran del cliente anterior.
+    if (puntosCanjeados > 0 && _t(cliente['codigo']).toUpperCase() != antes) {
+      puntosQuitar();
+    }
     for (final l in lineas) {
       if (l.exo != null) {
         l.exo = null;
@@ -814,6 +900,18 @@ class Documento {
         .toList();
     if (cero.isNotEmpty)
       return 'No se puede facturar — Hacienda la rechazaría: ${cero.join(' · ')} tiene precio ₡0.';
+    if (exigirLote) {
+      final sin = lineas
+          .where((l) => l.lote.isEmpty && datos.llevaLote(l.codigo))
+          .map((l) => '${l.codigo} ${l.nombre}')
+          .toList();
+      if (sin.isNotEmpty) {
+        return 'Falta elegir el lote de: ${sin.join(' · ')}. Toque la línea y elija el lote (necesita internet).';
+      }
+    }
+    if (puntosVencidos) {
+      return 'La venta cambió después de usar $puntosCanjeados puntos: abra «Usar puntos» y vuelva a aplicarlos (o quítelos).';
+    }
     return '';
   }
 
@@ -864,7 +962,11 @@ class Documento {
         'montoDescuento': l.descuentoMonto,
         'subtotalConDescuento': l.subtotal2,
         'porcentajeExoneracion': l.ivaExonerado,
-        'serie': '',
+        'serie': l.serie,
+        if (l.lote.isNotEmpty) 'lote': l.lote,
+        if (l.lote.isNotEmpty) 'loteFecha': l.loteFecha,
+        if (l.canjePuntos > 0) 'canjePuntos': l.canjePuntos,
+        if (l.canjePuntos > 0) 'canjeOtros': r2(l.canjeOtros),
         'subtotal1': l.subtotal1,
         'subtotal2': l.subtotal2,
         'otrosCargos': 0,
@@ -986,6 +1088,7 @@ class Documento {
       },
       'clienteCompleto': cliCompleto,
       'exoneracion': null,
+      'cotizacionServidor': ?cotizacionServidor,
     };
     // ID PROCESO: caja-sucursal-usuario-hhmmss-día (asignarIdProceso de la web).
     final srv = datos.idProcesoServidor;
@@ -1100,6 +1203,15 @@ Map<String, dynamic> lineaAMapa(Linea l) => {
   'descMonto': l.descMonto,
   'autorizaciones': l.autorizaciones,
   if (l.exo != null) 'exo': l.exo!.aFila(),
+  if (l.lote.isNotEmpty) 'lote': l.lote,
+  if (l.lote.isNotEmpty) 'loteFecha': l.loteFecha,
+  if (l.serie.isNotEmpty) 'serie': l.serie,
+  if (l.canjePuntos > 0) ...{
+    'canjePuntos': l.canjePuntos,
+    'canjeOtros': l.canjeOtros,
+    'canjeDescAntes': l.canjeDescAntes,
+    'canjeMontoAntes': l.canjeMontoAntes,
+  },
 };
 
 Linea lineaDesde(Map<String, dynamic> m) =>
@@ -1135,6 +1247,15 @@ Linea lineaDesde(Map<String, dynamic> m) =>
             ? Exoneracion.desdeFila(Map<String, dynamic>.from(m['exo'] as Map))
             : null,
       )
+      ..lote = _t(m['lote'])
+      ..loteFecha = _t(m['loteFecha'])
+      ..serie = _t(m['serie'])
+      ..canjePuntos = _n(m['canjePuntos']).toInt()
+      ..canjeOtros = _n(m['canjeOtros'])
+      ..canjeDescAntes = _n(m['canjeDescAntes'])
+      ..canjeMontoAntes = m['canjeMontoAntes'] == null
+          ? null
+          : _n(m['canjeMontoAntes'])
       ..autorizaciones.addAll(
         ((m['autorizaciones'] as Map?) ?? const {}).map(
           (k, v) => MapEntry('$k', '$v'),

@@ -10,6 +10,7 @@ import '../caja/documento.dart';
 import '../datos/conexion.dart';
 import '../motor/linea.dart';
 import '../motor/redondeo.dart';
+import 'solicitar_autorizacion.dart';
 import 'tema.dart';
 
 /// Dueño (26-nov, #3957): miles con COMA y decimales con PUNTO, como la web → «12,601.27».
@@ -73,6 +74,9 @@ class ResultadoCobro {
   /// FactuMóvil (VP-001): «No Imprime» → false; copias elegidas a mano (null = las de los parámetros 98/99).
   final bool imprimir;
   final int? copias;
+
+  /// Crédito: adelanto/abono de una vez {monto, cuenta, comprobante, detalle} (null = sin adelanto).
+  final Map<String, dynamic>? adelanto;
   const ResultadoCobro(
     this.pagos,
     this.vuelto, {
@@ -80,6 +84,7 @@ class ResultadoCobro {
     this.diasCredito = 0,
     this.imprimir = true,
     this.copias,
+    this.adelanto,
   });
 }
 
@@ -640,8 +645,9 @@ class _EstadoCobro extends State<_Cobro> {
 Future<Object?> dialogoSupervisor(
   BuildContext context,
   Cajeros cajeros,
-  Validacion v,
-) {
+  Validacion v, {
+  String? detalle, // lo que lee en el WhatsApp quien autoriza (MSE-009); si no, el motivo
+}) {
   final clave = TextEditingController();
   String error = '';
   return showDialog<Object>(
@@ -714,6 +720,23 @@ Future<Object?> dialogoSupervisor(
               onPressed: () => Navigator.pop(ctx),
               child: const Text('Cancelar'),
             ),
+            // MSE-009 (#4079): ¿no está el supervisor? Se le pide por WhatsApp a quien tenga el permiso.
+            if (solicitudRemota != null &&
+                permisosSolicitables.contains(v.permiso))
+              TextButton.icon(
+                key: const Key('mv109-solicitar'),
+                onPressed: () async {
+                  final c = await dialogoSolicitarAutorizacion(
+                    ctx,
+                    cajeros: cajeros,
+                    permiso: v.permiso,
+                    detalle: detalle ?? v.motivo,
+                  );
+                  if (c != null && ctx.mounted) Navigator.pop(ctx, c);
+                },
+                icon: const Icon(Icons.send_to_mobile_outlined),
+                label: const Text('Solicitar'),
+              ),
             if (v.alternativa != null)
               OutlinedButton(
                 onPressed: () => Navigator.pop(ctx, 'alternativa'),

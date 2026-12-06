@@ -150,25 +150,32 @@ class Proformas {
     await _guardarLista((await lista()).where((p) => p['id'] != id).toList());
   }
 
-  /// El papel de COTIZACIÓN (FSImprimeLocal.cotizacion): FIPVIVI002 en modo proforma, sin pagos, con el número de la
-  /// proforma, por la impresora de cotizaciones de la estación (o la de contado). → error ('' = salió)
-  Future<String> imprimirCotizacion(
-    Map<String, dynamic> pq,
-    String numero,
-  ) async {
+  Map _cfgCotiza() {
     final imp = (datos.estacion['impresion'] as Map?) ?? const {};
-    final cfg = (imp['cotiza'] as Map?) ?? (imp['contado'] as Map?) ?? const {};
+    return (imp['cotiza'] as Map?) ?? (imp['contado'] as Map?) ?? const {};
+  }
+
+  /// El texto del tiquete de COTIZACIÓN, el mismo que se imprime (FactuMóvil › Procesar › «Ticket» lo muestra en pantalla).
+  String textoCotizacion(Map<String, dynamic> pq, String numero) {
+    final cfg = _cfgCotiza();
     final doc = documentoLocal(pq, datos);
     doc['tipo'] = 'proforma';
     doc['origen'] = 'actual';
     (doc['cabecera'] as Map)['Numero'] = numero;
     doc['pagos'] = <Map<String, dynamic>>[];
     final ancho = int.tryParse(_t(cfg['ancho'])) ?? 0;
-    final texto = fipvivi002(doc, ancho > 0 ? ancho : 32, paramsFormato(datos));
-    final ruta = int.tryParse(_t(cfg['ruta'])) ?? 4;
-    if (ruta == 2 || ruta == 3) {
-      return 'La impresión de la app va por FactuPOS Print (ruta 4); esta estación usa la ruta $ruta para cotizaciones.';
-    }
+    return fipvivi002(doc, ancho > 0 ? ancho : 32, paramsFormato(datos));
+  }
+
+  /// El papel de COTIZACIÓN (FSImprimeLocal.cotizacion): FIPVIVI002 en modo proforma, sin pagos, con el número de la
+  /// proforma, por la impresora de cotizaciones de la estación (o la de contado). → error ('' = salió)
+  Future<String> imprimirCotizacion(
+    Map<String, dynamic> pq,
+    String numero,
+  ) async {
+    final cfg = _cfgCotiza();
+    final texto = textoCotizacion(pq, numero);
+    // Rutas 2/3/4: la app imprime siempre por FactuPOS Print del equipo (Bluetooth/BLE/SUNMI/USB los maneja él, #3957).
     if (_t(cfg['impresora']).isEmpty) {
       return 'La estación no tiene impresora de cotizaciones';
     }

@@ -18,6 +18,21 @@ import java.io.File
 class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        // #3957 — Opciones › Impresora: abrir FactuPOS Print (ahí se empareja la impresora Bluetooth). "falta" = no está.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "factusuper/print")
+            .setMethodCallHandler { call, result ->
+                if (call.method != "abrir") {
+                    result.notImplemented()
+                    return@setMethodCallHandler
+                }
+                val abrir = packageManager.getLaunchIntentForPackage("com.factupos.printbridge")
+                if (abrir == null) {
+                    result.success("falta")
+                } else {
+                    startActivity(abrir.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    result.success("ok")
+                }
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "factusuper/actualizar")
             .setMethodCallHandler { call, result ->
                 if (call.method != "instalar") {

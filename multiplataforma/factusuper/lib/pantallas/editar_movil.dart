@@ -1,7 +1,7 @@
 // FactuMóvil — Editar línea MFM-EDIT (#3957, foto 6 de Auxiliares): réplica del editor de la web. Cabeza navy con código,
 // nombre, CABYS y actividad · Bodega · Tipo de precio P1…Pn (con su precio) · Tarifa IVA · Precio oficial sin/con IVA ·
 // Precio VIRTUAL sin/con IVA «para llegar a un descuento» · Descuento % (real) y monto (virtual) · Cantidad por monto
-// (solo fraccionados) · Totales · Cancelar / Guardar.
+// (solo fraccionados) · Detalle / Serie · Totales · Cancelar / Guardar.
 // 🔑 Las reglas son las de MV-108 (aplicarCambiosLinea): permisos 024/004/033/034, supervisor, «SI» bajo el costo.
 part of 'caja.dart';
 
@@ -9,7 +9,8 @@ class _EdicionMovil {
   final CambiosLinea cambios;
   final Map<String, dynamic>?
   tarifa; // la tarifa de IVA elegida (null = no cambió)
-  const _EdicionMovil(this.cambios, this.tarifa);
+  final String serie; // «Detalle / Serie»: va con lo demás (si no se guarda, tampoco él), como en la web
+  const _EdicionMovil(this.cambios, this.tarifa, this.serie);
 }
 
 extension _EditarMovil on _EstadoCaja {
@@ -21,7 +22,11 @@ extension _EditarMovil on _EstadoCaja {
     final r = await Navigator.of(context).push<_EdicionMovil>(
       MaterialPageRoute(
         fullscreenDialog: true,
-        builder: (_) => _EditorLineaMovil(doc: doc, indice: i),
+        builder: (_) => _EditorLineaMovil(
+          doc: doc,
+          indice: i,
+          alCatalogo: (n, p) => _fmPrecioCatalogo(l.codigo, n, p),
+        ),
       ),
     );
     if (!mounted) return;
@@ -43,6 +48,7 @@ extension _EditarMovil on _EstadoCaja {
         l,
         r.cambios,
       )) {
+        l.serie = r.serie;
         cambio = true;
       } else if (t != null) {
         doc.cambiarTarifa(
@@ -59,7 +65,13 @@ extension _EditarMovil on _EstadoCaja {
 class _EditorLineaMovil extends StatefulWidget {
   final Documento doc;
   final int indice;
-  const _EditorLineaMovil({required this.doc, required this.indice});
+  // MFM-PREC: llevar el precio que se puso al catálogo de artículos (nivel, precio sin IVA).
+  final Future<void> Function(int nivel, double precio)? alCatalogo;
+  const _EditorLineaMovil({
+    required this.doc,
+    required this.indice,
+    this.alCatalogo,
+  });
   @override
   State<_EditorLineaMovil> createState() => _EstadoEditorLineaMovil();
 }
@@ -69,6 +81,8 @@ class _EstadoEditorLineaMovil extends State<_EditorLineaMovil> {
   Linea get l => doc.lineas[widget.indice];
 
   late double precio; // sin IVA
+  late double
+  precioAlAbrir; // para ofrecer «Editar precio en artículos» solo si cambió
   late double desc; // %
   late double cantidad;
   late String bodega;
@@ -81,7 +95,8 @@ class _EstadoEditorLineaMovil extends State<_EditorLineaMovil> {
       virtualCon = TextEditingController(),
       pct = TextEditingController(),
       monto = TextEditingController(),
-      porMonto = TextEditingController();
+      porMonto = TextEditingController(),
+      detalle = TextEditingController();
 
   double get _t => (tarifa == null
       ? l.tarifa
@@ -94,10 +109,12 @@ class _EstadoEditorLineaMovil extends State<_EditorLineaMovil> {
     super.initState();
     _desdeLinea();
     bodega = doc.bodegaDe(l);
+    detalle.text = l.serie;
   }
 
   void _desdeLinea() {
     precio = l.precio;
+    precioAlAbrir = l.precio;
     cantidad = l.cantidad;
     desc = l.descMonto != null && l.cantidad * l.precio > 0
         ? l.descMonto! / (l.cantidad * l.precio) * 100
@@ -168,13 +185,18 @@ class _EstadoEditorLineaMovil extends State<_EditorLineaMovil> {
       _EdicionMovil(
         CambiosLinea(
           cantidad: cantidad,
-          precio: redondear(precio, doc.dec.precio),
+          // Sin tocar el precio va el MISMO de la línea: redondeado a los decimales de pantalla parecía un cambio de
+          // precio y pedía el 024 al guardar solo un descuento o el detalle.
+          precio: (precio - precioAlAbrir).abs() < 1e-9
+              ? l.precio
+              : redondear(precio, doc.dec.precio),
           modo: 'pct',
           valor: redondear(desc, doc.dec.descPct),
           bonificacion: false,
           bodega: doc.datos.bodegas.isNotEmpty ? bodega : null,
         ),
         tarifa,
+        detalle.text.trim(),
       ),
     );
   }
@@ -562,6 +584,21 @@ class _EstadoEditorLineaMovil extends State<_EditorLineaMovil> {
                           edita ? '' : 'cambiarlo pide permiso 024',
                         ),
                         _parSinCon(oficialSin, oficialCon, color: _Fm.acento),
+                        // Como la web: solo aparece si CAMBIÓ el precio (posiblemente ese siga siendo el precio).
+                        if (widget.alCatalogo != null &&
+                            precio > 0 &&
+                            (precio - precioAlAbrir).abs() > 0.004)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 8),
+                            child: OutlinedButton.icon(
+                              onPressed: () => widget.alCatalogo!(
+                                l.nivel > 0 ? l.nivel : 1,
+                                precio,
+                              ),
+                              icon: const Icon(Icons.sell_outlined),
+                              label: const Text('Editar precio en artículos'),
+                            ),
+                          ),
                       ],
                     ),
                     borde: const Color(0xFF7FA6E8),
@@ -635,6 +672,31 @@ class _EstadoEditorLineaMovil extends State<_EditorLineaMovil> {
                       ],
                     ),
                     fondo: frac ? null : const Color(0xFFF5F7FA),
+                  ),
+                  _caja(
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _titulo(
+                          Icons.notes_outlined,
+                          'Detalle / Serie',
+                          _Fm.navy1,
+                        ),
+                        TextField(
+                          key: const Key('mfm-detalle'),
+                          controller: detalle,
+                          maxLength: 500,
+                          minLines: 1,
+                          maxLines: 3,
+                          textCapitalization: TextCapitalization.sentences,
+                          decoration: const InputDecoration(
+                            isDense: true,
+                            hintText: 'Detalle adicional del artículo...',
+                            counterText: '',
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                   _totales(),
                   if (error.isNotEmpty)

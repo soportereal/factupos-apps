@@ -6,6 +6,7 @@ import 'dart:ui' as ui;
 
 import 'package:factusuper/app/sabor.dart';
 import 'package:factusuper/ui/vista_lineas.dart';
+import 'package:factusuper/caja/cajon.dart' show pingPrintPrueba;
 import 'package:factusuper/caja/cajeros.dart';
 import 'package:factusuper/caja/cola.dart';
 import 'package:factusuper/caja/datos_caja.dart';
@@ -144,6 +145,8 @@ DatosCaja datosEjemplo() {
       {
         'codigo': 'C001',
         'nombre': 'Supermercado La Esquina S.A.',
+        'email_factura': 'compras@laesquina.cr',
+        'email_general': 'info@laesquina.cr; compras@laesquina.cr',
         'cedula': '3101123456',
         'tipo_cedula': '02',
         'tipo_precio': 0,
@@ -204,10 +207,29 @@ DatosCaja datosEjemplo() {
               r'$2y$10$abcdefghijklmnopqrstuuJ0r0sYb8V3S1x8t1Gm0V2k2K5n6Q5yW',
         },
       ],
+      'parametros': [
+        {
+          'parametro': 29,
+          'valor': '1',
+        }, // archivar cotizaciones a histórico (captura 47)
+      ],
       'permisos_usuario': [
         {'usuario': '00006', 'permiso': '653'},
         {'usuario': '00006', 'permiso': '104'},
         {'usuario': '00006', 'permiso': '059'}, // quitar líneas (capturas 33+)
+        {
+          'usuario': '00006',
+          'permiso': '159',
+        }, // Consumo de Personal (captura 44); sin 123 = A Cajas gris
+        {
+          'usuario': '00006',
+          'permiso': '004',
+        }, // descuento general (captura 49)
+        {
+          'usuario': '00006',
+          'permiso': '034',
+        }, // tipo de precio a todo (captura 50)
+        {'usuario': '00006', 'permiso': '311'}, // crear clientes (captura 52)
         {'usuario': '00007', 'permiso': '653'},
       ],
     },
@@ -519,9 +541,70 @@ void main() {
     await t.pump();
     await t.pump(const Duration(seconds: 8));
     await foto(t, '19-factumovil-credito');
-    await t.tap(find.text('Cancelar'));
+    // F2: adelanto / abono de una vez (VP-001 de la web) y días de crédito editables.
+    await t.ensureVisible(find.byKey(const Key('fm-adelanto-monto')));
+    await t.pump(const Duration(milliseconds: 300));
+    expect(
+      t.widget<TextField>(find.byKey(const Key('fm-adelanto-detalle'))).enabled,
+      isFalse,
+    );
+    await t.enterText(find.byKey(const Key('fm-adelanto-monto')), '2000');
+    await t.pump(const Duration(milliseconds: 300));
+    expect(
+      t.widget<TextField>(find.byKey(const Key('fm-adelanto-detalle'))).enabled,
+      isTrue,
+    );
+    expect(find.textContaining('Saldo a crédito'), findsOneWidget);
+    expect(
+      find.text('Seleccione el medio de pago del adelanto'),
+      findsOneWidget,
+    );
+    await t.enterText(
+      find.byKey(const Key('fm-adelanto-comprobante')),
+      'SINPE 555',
+    );
+    await t.pump(const Duration(milliseconds: 300));
+    await foto(t, '19b-factumovil-credito-adelanto');
+    // Gate PREPAGO (MRE-001): con internet, lo que frenaría la venta en el servidor sale ANTES de guardarla.
+    await t.tap(find.byKey(const Key('fm-adelanto-medio')));
+    await t.pump(const Duration(milliseconds: 400));
+    await t.tap(find.textContaining('110107').last);
+    await t.pump(const Duration(milliseconds: 400));
+    await t.enterText(find.byKey(const Key('fm-adelanto-detalle')), 'Abono');
+    await t.pump(const Duration(milliseconds: 300));
+    Map<String, dynamic>? revisada;
+    conexionClientePrueba = () => MockClient((r) async {
+      if (!r.url.path.endsWith('venta_prevalidar.php')) {
+        return http.Response('', 503);
+      }
+      revisada = jsonDecode(r.body) as Map<String, dynamic>;
+      // Lo que devuelve venta_guardas_previas + cotizacion_stock_revisar en demoferre.
+      return http.Response(
+        jsonEncode({
+          'success': true,
+          'ok': false,
+          'errores': [
+            'El cliente Supermercado La Esquina S.A. no tiene correo para la factura electrónica',
+            'Línea 1: IMPERIAL 355 ML - Stock insuficiente (Disponible: 0, Solicitado: 6)',
+          ],
+        }),
+        200,
+        headers: {'content-type': 'application/json; charset=utf-8'},
+      );
+    });
+    final enCola = cola.ventas.length;
+    await t.tap(find.text('Confirmar').last);
     await t.pump();
     await t.pump(const Duration(seconds: 1));
+    expect(find.text('No se puede facturar'), findsOneWidget);
+    expect(find.textContaining('Stock insuficiente'), findsOneWidget);
+    expect(revisada?['tipoPago'], 'credito');
+    expect(cola.ventas.length, enCola); // NO se guardó
+    await foto(t, '19c-factumovil-mre001');
+    await t.tap(find.text('Entendido'));
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    conexionClientePrueba = null;
     // MFM-EDIT: editar una línea
     await t.tap(find.text('Arroz Tío Pelón 1,8 kg').first);
     await t.pump();
@@ -538,6 +621,23 @@ void main() {
     await t.tap(find.text('Cancelar'));
     await t.pump();
     await t.pump(const Duration(seconds: 1));
+    // «Detalle / Serie»: se guarda con la línea y se ve bajo el nombre; después se borra (la venta queda igual)
+    Future<void> detalle(String texto) async {
+      await t.tap(find.textContaining('Arroz Tío Pelón 1,8 kg').first);
+      await t.pump();
+      await t.pump(const Duration(seconds: 1));
+      await t.enterText(find.byKey(const Key('mfm-detalle')), texto);
+      await t.ensureVisible(find.widgetWithText(FilledButton, 'Guardar').last);
+      await t.tap(find.widgetWithText(FilledButton, 'Guardar').last);
+      await t.pump();
+      await t.pump(const Duration(seconds: 1));
+    }
+
+    await detalle('Serie SN-4471');
+    expect(find.textContaining('Serie SN-4471'), findsOneWidget);
+    await foto(t, '21b-factumovil-detalle-serie');
+    await detalle('');
+    expect(find.textContaining('Serie SN-4471'), findsNothing);
     // Cotizaciones (foto 12: en el celular salía en una columna de letras)
     Future<void> disco() async {
       for (var i = 0; i < 4; i++) {
@@ -625,7 +725,39 @@ void main() {
       },
     ];
     // Ventas del servidor (foto del dueño 28-nov): período + Mías/Todas + total; «Este equipo» = la lista de siempre.
+    Map<String, dynamic>? pedidoReporte;
     conexionClientePrueba = () => MockClient((r) async {
+      if (r.url.path.endsWith('ventas_reporte.php')) {
+        pedidoReporte = Map<String, dynamic>.from(jsonDecode(r.body) as Map);
+        // El texto real que armó demoferre (ventas_reporte_armar_texto.php), con sus códigos de impresora.
+        const e = '\x1B';
+        return http.Response(
+          jsonEncode({
+            'success': true,
+            'modo': 'articulos',
+            'ancho': 32,
+            'texto': [
+              '$e@${e}3\x12$e\x61\x01$e!\x08VENTAS POR ARTICULO$e!\x00$e!\x00',
+              '$e!\x00$e\x61\x01Al 28/11/2026',
+              '$e!\x00$e\x61\x01Vendedor: Todos',
+              '$e!\x00$e\x61\x01Impreso: 28/11/2026 16:21',
+              '$e!\x00$e\x61\x00================================',
+              'CANT  ARTICULO            TOTAL',
+              '--------------------------------',
+              '   20 FANTA 350ML     100,000.00',
+              '   14 CHEQUEO MEDICO   89,382.39',
+              '    9 ajo en polvo     84,615.38',
+              '--------------------------------',
+              '3 articulos               43 uds',
+              '================================',
+              '$e\x61\x00$e!\x18TOTAL:     CRC 273,997.77$e!\x00',
+              '$e!\x00$e\x61\x00    *** FIN DEL REPORTE ***     ',
+            ].join('\n'),
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
       if (!r.url.path.endsWith('ventas_resumen.php')) {
         return http.Response('', 503);
       }
@@ -740,6 +872,19 @@ void main() {
     await t.pump();
     await t.pump(const Duration(seconds: 1));
     await foto(t, '23b-factumovil-ventas-todas');
+    // Reportes de la web (Detalle x Factura / x Artículo): el período y Mías/Todas de la pantalla.
+    await t.tap(find.text('Detalle x Artículo'));
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    expect(pedidoReporte?['modo'], 'articulos');
+    expect(pedidoReporte?['ver'], 'todas');
+    expect(find.textContaining('FANTA 350ML'), findsOneWidget);
+    expect(find.text('Compartir'), findsOneWidget);
+    expect(find.text('Imprimir'), findsOneWidget);
+    await foto(t, '23d-factumovil-ventas-reporte');
+    await t.tap(find.byIcon(Icons.close).last);
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 400));
     await t.tap(find.text('Este equipo (envíos y reimprimir)'));
     await t.pump();
     await t.pump(const Duration(seconds: 1));
@@ -1008,6 +1153,843 @@ void main() {
     await t.pump();
     await t.pump(const Duration(seconds: 1));
     await foto(t, '36-factumovil-tras-ultimas');
+
+    // ── #3957 Procesar › ENVIAR › Pedido (MFM-PED) — 1.er envío falla, «Reintentar» manda el MISMO transaccionId ──
+    final envios = <Map<String, dynamic>>[];
+    conexionClientePrueba = () => MockClient((r) async {
+      if (!r.url.path.endsWith('cotizacion_enviar.php')) {
+        return http.Response('', 503);
+      }
+      envios.add(jsonDecode(r.body) as Map<String, dynamic>);
+      final cuerpo = envios.length == 1
+          ? {'success': false, 'error': 'falla simulada'}
+          : {
+              'success': true,
+              'numero': '00101010000000000085',
+              'pedido_numero': '00000000000000000047',
+              'pedido_corto': '47',
+              'mensaje': 'Pedido enviado',
+            };
+      return http.Response.bytes(utf8.encode(jsonEncode(cuerpo)), 200);
+    });
+    t
+        .state<ScaffoldMessengerState>(find.byType(ScaffoldMessenger).first)
+        .removeCurrentSnackBar();
+    await t.pump(const Duration(milliseconds: 500));
+    await t.tap(find.text('Procesar').last);
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    await foto(t, '37-factumovil-procesar-enviar');
+    await t.tap(find.text('Pedido').last);
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    await t.tap(
+      find.byType(Switch).last,
+    ); // sin imprimir: la prueba no tiene impresora
+    await t.pump();
+    await foto(t, '38-factumovil-mfm-ped');
+    await t.tap(find.text('Enviar').last);
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    expect(find.text('falla simulada'), findsOneWidget);
+    await t.tap(find.text('Reintentar').last);
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    expect(envios.length, 2);
+    expect(envios[0]['destino'], 'pedido');
+    expect(
+      (envios[0]['paquete'] as Map)['transaccionId'],
+      (envios[1]['paquete'] as Map)['transaccionId'],
+    );
+    expect(((envios[0]['paquete'] as Map)['lineas'] as List).isNotEmpty, true);
+    expect(find.textContaining('Pedido enviado — N.º 47'), findsOneWidget);
+    await foto(t, '39-factumovil-pedido-enviado');
+
+    // ── #3957 Correo y WhatsApp: guardar en el servidor (número) → cotizacion_paso.php con los archivos de la web ──
+    final pasos = <(String, Map<String, dynamic>)>[];
+    conexionClientePrueba = () => MockClient((r) async {
+      final ruta = r.url.path.split('/').last;
+      if (ruta != 'cotizacion_enviar.php' &&
+          ruta != 'cotizacion_paso.php' &&
+          ruta != 'estado_cuenta_paso.php' &&
+          ruta != 'cedula_consultar.php' &&
+          ruta != 'articulo_precio_paso.php' &&
+          ruta != 'cotizaciones_servidor.php') {
+        return http.Response('', 503);
+      }
+      final b = jsonDecode(r.body) as Map<String, dynamic>;
+      if (ruta == 'cedula_consultar.php') {
+        pasos.add(('cedula', b));
+        return http.Response.bytes(
+          utf8.encode(
+            jsonEncode({
+              'success': true,
+              'nombre': 'FERRETERIA EL CLAVO SOCIEDAD ANONIMA',
+              'tipoIdentificacion': '02',
+              'actividades': [
+                {
+                  'codigo': '4752.0',
+                  'nombre': 'Venta de artículos de ferretería',
+                  'predeterminada': true,
+                },
+                {
+                  'codigo': '4663.0',
+                  'nombre': 'Venta al por mayor de materiales de construcción',
+                  'predeterminada': false,
+                },
+              ],
+              'domicilio': {
+                'provincia': 'San José',
+                'canton': 'Escazú',
+                'distrito': 'San Rafael',
+              },
+            }),
+          ),
+          200,
+        );
+      }
+      final paso = r.url.queryParameters['paso'] ?? b['destino'] as String;
+      pasos.add((ruta == 'cotizaciones_servidor.php' ? 'srv-$paso' : paso, b));
+      if (ruta == 'cotizaciones_servidor.php') {
+        const num = '00000000000000007728';
+        final cuerpoSrv = switch (paso) {
+          'listar' => {
+            'success': true,
+            'puede_ver_otros': false,
+            'usuarios': [],
+            'total': 1,
+            'proformas': [
+              {
+                'Numero': num,
+                'Fecha': '2026-12-02 10:15:00',
+                'ClienteID': 'C001',
+                'ClienteNombre': 'Supermercado La Esquina S.A.',
+                'ClienteNombreComercial': 'Supermercado La Esquina S.A.',
+                'UsuarioCodigo': '00006',
+                'Estado': '2',
+                'EstadoNombre': 'Guardada',
+                'MonedaCodigo': 'CRC',
+                'Total': '3660.48',
+                'TotalLineas': 2,
+              },
+            ],
+          },
+          'pedidos' => {
+            'success': true,
+            'puede_abrir': true,
+            'total': 1,
+            'pedidos': [
+              {
+                'Numero': '00000000000000000045',
+                'NumeroCorto': '45',
+                'FechaEnvio': '2026-12-02 09:00:00',
+                'ClienteID': 'SN',
+                'ClienteNombre': 'MARIO ROJAS',
+                'PedidoEstado': 1,
+                'Items': 3,
+                'MonedaCodigo': 'CRC',
+                'Total': '7800.00',
+              },
+            ],
+          },
+          'obtener' => {
+            'success': true,
+            'exists': true,
+            'proforma': {
+              'Numero': num,
+              'ClienteID': 'C001',
+              'ClienteNombre': 'Supermercado La Esquina S.A.',
+              'MonedaCodigo': 'CRC',
+              'Estado': '2',
+            },
+            'lineas': [
+              {
+                'ArticuloCodigo': 'P100',
+                'ArticuloCantidad': '2.000',
+                'ArticuloVenta': '1800.00000',
+                'ArticuloDescuentoPorcentage': '10.000000',
+                'ArticuloTipoPrecio': '1 ',
+                'ArticuloBodegaCodigo': '0',
+              },
+              {
+                'ArticuloCodigo': 'P999',
+                'ArticuloCantidad': '1.000',
+                'ArticuloVenta': '500.00000',
+                'ArticuloDescuentoPorcentage': '0',
+                'ArticuloTipoPrecio': '1 ',
+                'ArticuloBodegaCodigo': '0',
+              },
+            ],
+          },
+          _ => {'success': false, 'error': 'paso no simulado'},
+        };
+        return http.Response.bytes(utf8.encode(jsonEncode(cuerpoSrv)), 200);
+      }
+      final cuerpo = switch (paso) {
+        'guardar' => {'success': true, 'numero': '00101010000000000090'},
+        'correo' => {'success': true, 'message': 'ok'},
+        'consumo' => {
+          'success': true,
+          'cliente': 'Supermercado La Esquina S.A.',
+          'correo': {'ok': true},
+          'impresion': null,
+        },
+        'stock' => {'success': true, 'valido': true, 'errores': []},
+        'obtener' => {
+          'success': true,
+          'articulo': {
+            'codigo': b['codigo'],
+            'nombre': 'Café Rey molido 500 g',
+            'iva': 13,
+          },
+          'precio': {'nivel': b['nivel'], 'precio': 2000, 'moneda': 'CRC'},
+          'puede_editar': true,
+        },
+        'actualizar' => {
+          'success': true,
+          'precio_final': 2500,
+          'moneda': 'CRC',
+          'antes': 2000,
+          'despues': 2500,
+        },
+        'wa_activo' => {'success': true, 'activo': false},
+        'correo_pend' => {'success': true, 'message': 'ok'},
+        'pdf_pend' => {
+          'success': true,
+          'filename': 'Pendientes_C001.pdf',
+          'content': base64Encode(utf8.encode('%PDF-1.7 prueba')),
+        },
+        'historico' => {'success': true, 'numero': '00000000000000000321'},
+        'pdf' => {
+          'success': true,
+          'filename': 'Cotizacion_00101010000000000090.pdf',
+          'content': base64Encode(utf8.encode('%PDF-1.7 prueba')),
+        },
+        _ => {'success': true, 'telefono': '50688887777', 'duplicado': false},
+      };
+      return http.Response.bytes(utf8.encode(jsonEncode(cuerpo)), 200);
+    });
+    Future<void> armar() async {
+      t
+          .state<ScaffoldMessengerState>(find.byType(ScaffoldMessenger).first)
+          .removeCurrentSnackBar();
+      await t.pump(const Duration(milliseconds: 500));
+      await t.tap(find.text('Agregar artículo'));
+      await t.pump();
+      await t.pump(const Duration(seconds: 1));
+      await t.enterText(campo('Buscar artículo'), 'caf');
+      await t.pump(const Duration(milliseconds: 400));
+      await t.tap(find.text('Agregar').first);
+      await t.pump(const Duration(seconds: 1));
+      await t.tap(find.text('Regresar').last);
+      await t.pump();
+      await t.pump(const Duration(seconds: 1));
+      await t.tap(find.text('Seleccionar cliente'));
+      await t.pump();
+      await t.pump(const Duration(seconds: 1));
+      await t.enterText(campo('Buscar cliente'), 'super');
+      await t.pump(const Duration(milliseconds: 400));
+      await t.tap(find.text('Supermercado La Esquina S.A.').last);
+      await t.pump();
+      await t.pump(const Duration(seconds: 1));
+      t
+          .state<ScaffoldMessengerState>(find.byType(ScaffoldMessenger).first)
+          .removeCurrentSnackBar();
+      await t.pump(const Duration(milliseconds: 500));
+      await t.tap(find.text('Procesar').last);
+      await t.pump();
+      await t.pump(const Duration(seconds: 1));
+    }
+
+    await armar();
+    await t.tap(find.text('Correo').last);
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    await t.enterText(find.byType(TextField).last, 'gerente@laesquina.cr');
+    await t.pump();
+    await foto(t, '40-factumovil-correo');
+    await t.tap(find.text('Enviar').last);
+    await t.pump();
+    await t.pump(const Duration(seconds: 2));
+    expect(pasos.map((p) => p.$1).toList(), ['guardar', 'correo']);
+    expect(pasos[1].$2['numero'], '00101010000000000090');
+    expect(
+      (pasos[0].$2['paquete'] as Map).containsKey('cotizacionServidor'),
+      isFalse,
+    );
+    // factura marcado + el escrito; general y el repetido no
+    expect(pasos[1].$2['email'], 'compras@laesquina.cr,gerente@laesquina.cr');
+    expect(find.textContaining('Correo enviado a 2'), findsOneWidget);
+    await foto(t, '41-factumovil-correo-enviado');
+
+    pasos.clear();
+    await armar();
+    await t.tap(find.text('WhatsApp').last);
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    await foto(t, '42-factumovil-whatsapp-confirmar');
+    await t.tap(find.text('Enviar').last);
+    await t.pump();
+    await t.pump(const Duration(seconds: 2));
+    expect(pasos.map((p) => p.$1).toList(), ['guardar', 'whatsapp']);
+    expect(pasos[1].$2, {'numero': '00101010000000000090', 'origen': 'A'});
+    expect(find.textContaining('al 88887777'), findsOneWidget);
+    await foto(t, '43-factumovil-whatsapp-enviado');
+
+    // Compartir: guarda → PDF (base64) → archivo → hoja de compartir del sistema. En la prueba no hay plugins de
+    // carpeta temporal ni de compartir: la app lo atrapa y avisa (lo que importa acá es el orden de los pedidos).
+    pasos.clear();
+    await armar();
+    await t.tap(find.text('Compartir').last);
+    await t.pump();
+    await t.pump(const Duration(seconds: 2));
+    expect(pasos.map((p) => p.$1).toList(), ['guardar', 'pdf']);
+    expect(pasos[1].$2, {'numero': '00101010000000000090'});
+
+    // Consumo de Personal (MFM-CON): guarda → registrar a la cuenta del cliente del documento, sin imprimir por defecto.
+    pasos.clear();
+    await armar();
+    await t.tap(find.text('Consumo de Personal').last);
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    await foto(t, '44-factumovil-consumo');
+    await t.tap(find.text('Anotar').last);
+    await t.pump();
+    await t.pump(const Duration(seconds: 2));
+    expect(pasos.map((p) => p.$1).toList(), ['guardar', 'consumo']);
+    // Compartir guardó (090) pero no terminó (en la prueba no hay hoja de compartir): el documento siguió en pantalla y el
+    // siguiente envío REEMPLAZA esa misma cotización en el servidor, no graba otra.
+    expect(
+      (pasos[0].$2['paquete'] as Map)['cotizacionServidor'],
+      '00101010000000000090',
+    );
+    expect(pasos[1].$2, {
+      'accion': 'registrar',
+      'numero': '00101010000000000090',
+      'cliente': 'C001',
+      'imprimir': false,
+    });
+    expect(
+      find.textContaining('Anotado a la cuenta de Supermercado'),
+      findsOneWidget,
+    );
+    await foto(t, '45-factumovil-consumo-anotado');
+
+    // IMPRIMIR › Ticket: el texto del tiquete de cotización en pantalla, SIN servidor.
+    pasos.clear();
+    await armar();
+    await t.scrollUntilVisible(
+      find.text('Ticket'),
+      200,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await t.pump();
+    await t.tap(find.text('Ticket').last);
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    expect(pasos, isEmpty);
+    expect(find.text('Tiquete'), findsOneWidget);
+    expect(find.textContaining('PRELIMINAR'), findsOneWidget);
+    await foto(t, '46-factumovil-ticket');
+    await t.tap(find.byIcon(Icons.close).last);
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+
+    // OTROS › Histórico: guarda → existencias → archiva (sin imprimir) → pantalla limpia.
+    await t.tap(find.text('Procesar').last);
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    await t.scrollUntilVisible(
+      find.text('Histórico'),
+      200,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await t.pump();
+    await t.tap(find.text('Histórico').last);
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    await t.tap(
+      find.byType(Switch).last,
+    ); // sin imprimir: la prueba no tiene impresora
+    await t.pump();
+    await foto(t, '47-factumovil-historico');
+    await t.tap(find.text('Archivar').last);
+    await t.pump();
+    await t.pump(const Duration(seconds: 2));
+    expect(pasos.map((p) => p.$1).toList(), ['guardar', 'stock', 'historico']);
+    expect(pasos[2].$2['numero'], '00101010000000000090');
+    expect(pasos[2].$2['usuario_codigo'], '00006');
+    expect(find.textContaining('archivada en histórico'), findsOneWidget);
+    expect(find.text('Sin artículos'), findsOneWidget);
+
+    // Cliente › Estado de cuenta (MC-010): pendientes por correo, con correo adicional; WhatsApp gris (sin 221).
+    pasos.clear();
+    await armar();
+    await t.tap(
+      find.byIcon(Icons.close).last,
+    ); // se cierra el Procesar que abre armar()
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    await t.tap(find.byIcon(Icons.expand_more).first);
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    await t.tap(find.text('Estado de cuenta').last);
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    expect(find.text('MC-010'), findsOneWidget);
+    expect(
+      find.textContaining('WhatsApp de la empresa deshabilitado'),
+      findsOneWidget,
+    );
+    await t.enterText(
+      find.widgetWithText(TextField, 'Correo adicional (opcional)'),
+      'gerente@laesquina.cr',
+    );
+    await t.pump();
+    await foto(t, '48-factumovil-estado-cuenta');
+    await t.tap(find.text('Correo').last);
+    await t.pump();
+    await t.pump(const Duration(seconds: 2));
+    expect(pasos.map((p) => p.$1).toList(), ['wa_activo', 'correo_pend']);
+    expect(pasos[1].$2, {
+      'cliente': 'C001',
+      'moneda': 'CRC',
+      'email_adicional': 'gerente@laesquina.cr',
+    });
+    expect(find.text('Estado de cuenta enviado por correo'), findsOneWidget);
+
+    // Opciones › Descuento general (MFM-DES): 3 % a todas las líneas, sin servidor.
+    Future<void> menu(String op) async {
+      t
+          .state<ScaffoldMessengerState>(find.byType(ScaffoldMessenger).first)
+          .removeCurrentSnackBar();
+      await t.pump(const Duration(milliseconds: 500));
+      await t.tap(find.byIcon(Icons.more_vert).first);
+      await t.pump();
+      await t.pump(const Duration(seconds: 1));
+      await t.scrollUntilVisible(
+        find.text(op),
+        150,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await t.pump();
+      await t.tap(find.text(op).last);
+      await t.pump();
+      await t.pump(const Duration(seconds: 1));
+    }
+
+    await t.tap(
+      find.byIcon(Icons.expand_less).first,
+    ); // se cierra el panel del cliente
+    await t.pump();
+    await menu('Descuento general');
+    expect(find.text('MFM-DES'), findsOneWidget);
+    await t.tap(find.text('3%'));
+    await t.pump();
+    await foto(t, '49-factumovil-descuento-general');
+    await t.tap(find.text('Aplicar'));
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    expect(find.text('d3%'), findsOneWidget);
+
+    // Opciones › Tipo de precio a todas las líneas.
+    await menu('Tipo de precio');
+    expect(find.text('MFM-TPR'), findsOneWidget);
+    await foto(t, '50-factumovil-tipo-precio');
+    await t.tap(find.widgetWithText(OutlinedButton, 'P1'));
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    expect(find.textContaining('Precio P1 aplicado a 1 línea'), findsOneWidget);
+
+    // Opciones › Mostrar en líneas: se apaga «Bodega» y la ficha B… desaparece de la línea.
+    expect(find.textContaining(RegExp(r'^B\d')), findsWidgets);
+    await t.tap(find.byIcon(Icons.more_vert).first);
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    await t.scrollUntilVisible(
+      find.text('Bodega'),
+      150,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await t.tap(find.widgetWithText(SwitchListTile, 'Bodega'));
+    await t.pump();
+    await foto(t, '51-factumovil-mostrar-en-lineas');
+    await t.tapAt(const Offset(20, 300)); // cierra el menú
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    expect(find.textContaining(RegExp(r'^B\d')), findsNothing);
+
+    // Cliente › Nuevo cliente (MCL-001 móvil): la cédula se consulta en Hacienda y llena nombre, tipo, dirección y
+    // la actividad predeterminada; el cliente se crea en el equipo.
+    await t.tap(
+      find.byIcon(Icons.expand_more).first,
+    ); // se abre el panel del cliente
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 500));
+    await t.tap(find.text('Nuevo cliente').last);
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    expect(find.text('MCL-001'), findsOneWidget);
+    pasos.clear();
+    await t.enterText(
+      find.byWidgetPredicate(
+        (w) => w is TextField && w.decoration?.labelText == 'Cédula / ID *',
+      ),
+      '3101999888',
+    );
+    await t.tap(find.byIcon(Icons.travel_explore));
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    expect(pasos.single.$1, 'cedula');
+    expect(pasos.single.$2, {'cedula': '3101999888'});
+    expect(
+      find.text('FERRETERIA EL CLAVO SOCIEDAD ANONIMA'),
+      findsOneWidget, // el nombre quedó en su campo
+    );
+    expect(find.text('San José, Escazú, San Rafael'), findsOneWidget);
+    expect(find.text('4752.0'), findsOneWidget); // la actividad predeterminada
+    expect(find.text('02 - Cédula Jurídica'), findsOneWidget);
+    await foto(t, '52-factumovil-nuevo-cliente');
+    await t.scrollUntilVisible(
+      find.text('Crear cliente'),
+      150,
+      scrollable: find.byType(Scrollable).last,
+    );
+    // El alta se guarda en el disco del equipo: E/S real, fuera del reloj falso.
+    await t.runAsync(() async {
+      await t.tap(find.text('Crear cliente'));
+      await Future.delayed(const Duration(seconds: 2));
+    });
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 500));
+    expect(
+      find.textContaining(
+        'FERRETERIA EL CLAVO SOCIEDAD ANONIMA creado en el equipo',
+      ),
+      findsOneWidget,
+    );
+
+    // Editar línea › «Editar precio en artículos» (MFM-PREC): solo aparece si cambió el precio oficial; lleva ese
+    // precio al catálogo del servidor (articulo_precio_paso.php → los archivos de la web) y la copia del equipo.
+    t
+        .state<ScaffoldMessengerState>(find.byType(ScaffoldMessenger).first)
+        .clearSnackBars();
+    await t.pump(const Duration(milliseconds: 500));
+    await t.tap(find.text('Café Rey molido 500 g').first);
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    expect(find.text('Editar precio en artículos'), findsNothing);
+    await t.enterText(find.byType(TextField).first, '2500');
+    await t.pump(const Duration(milliseconds: 300));
+    pasos.clear();
+    await t.scrollUntilVisible(
+      find.text('Editar precio en artículos'),
+      150,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await t.tap(find.text('Editar precio en artículos'));
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    expect(find.text('MFM-PREC'), findsOneWidget);
+    final dlg = find.byType(AlertDialog);
+    // precargado con el precio que se puso + su neto con IVA 13 %
+    expect(
+      find.descendant(of: dlg, matching: find.text('2500.00')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: dlg, matching: find.text('2825.00')),
+      findsOneWidget,
+    );
+    await foto(t, '53-factumovil-precio-articulo');
+    await t.tap(find.widgetWithText(FilledButton, 'Guardar').last);
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    expect(pasos.map((p) => p.$1).toList(), ['obtener', 'actualizar']);
+    expect(pasos[1].$2['precio'], 2500.0);
+    expect(
+      find.textContaining('Precio P1 actualizado en artículos: 2,500.00'),
+      findsOneWidget,
+    );
+    await t.tap(
+      find.text('Cancelar').last,
+    ); // cierra el editor sin tocar la línea
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+
+    // #3957 F3 — Cotizaciones › «Servidor» / «Pedidos» (cotizaciones_servidor.php → los archivos de la web). Abrir una:
+    // la venta en pantalla se guarda en «Este equipo», y las líneas llegan con el trato de la cotización.
+    t
+        .state<ScaffoldMessengerState>(find.byType(ScaffoldMessenger).first)
+        .clearSnackBars();
+    await t.pump(const Duration(milliseconds: 500));
+    pasos.clear();
+    await t.tap(find.text('Cotizaciones'));
+    await disco();
+    await disco();
+    await disco();
+    await t.pump(const Duration(seconds: 1));
+    await t.tap(find.text('Servidor'));
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    expect(pasos.last.$1, 'srv-listar');
+    expect(pasos.last.$2['usuario'], '00006'); // «Mías» por defecto
+    expect(find.text('C001 · Supermercado La Esquina S.A.'), findsOneWidget);
+    expect(find.text('Guardada'), findsOneWidget);
+    await foto(t, '54-factumovil-cotizaciones-servidor');
+    await t.tap(find.text('Pedidos'));
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    expect(pasos.last.$1, 'srv-pedidos');
+    expect(find.text('Pendiente'), findsOneWidget);
+    await foto(t, '55-factumovil-pedidos-servidor');
+    await t.tap(find.text('Servidor'));
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    await t.tap(find.text('C001 · Supermercado La Esquina S.A.'));
+    await t.pump();
+    await disco();
+    if (find.byType(AlertDialog).evaluate().isNotEmpty) {
+      await t.enterText(find.byType(TextField).last, 'ANTES');
+      await t.testTextInput.receiveAction(TextInputAction.done);
+      await disco();
+    }
+    // guardar la venta en «Este equipo» va al disco: se espera hasta que llegue el pedido al servidor
+    for (var i = 0; i < 10 && pasos.last.$1 != 'srv-obtener'; i++) {
+      await disco();
+    }
+    await t.pump(const Duration(seconds: 1));
+    expect(pasos.last.$1, 'srv-obtener');
+    expect(pasos.last.$2['numero'], '00000000000000007728');
+    expect(
+      find.textContaining(
+        'Cotización 7728 abierta: 1 línea · 1 ya no están en el equipo (P999)',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Arroz Tío Pelón 1,8 kg'), findsWidgets);
+    await foto(t, '56-factumovil-cotizacion-abierta');
+
+    // #3957 Existencias por bodega (articulo_stock.php + porBodega): la tarjeta de búsqueda dice «Stock N» de SU bodega
+    // y la línea «st N» o, en rojo, «Falta N» (cantidad − existencia), como la web.
+    existenciasEsperaTrasFalla = Duration.zero;
+    final pedidosStock = <Map<String, dynamic>>[];
+    conexionClientePrueba = () => MockClient((r) async {
+      if (!r.url.path.endsWith('articulo_stock.php')) {
+        return http.Response('', 503);
+      }
+      final b = jsonDecode(r.body) as Map<String, dynamic>;
+      pedidosStock.add(b);
+      final cods = (b['codigos'] as List).cast<String>();
+      return http.Response(
+        jsonEncode({
+          'success': true,
+          'stock': {for (final c in cods) c: 31},
+          'bodegas': {
+            for (final c in cods)
+              c: c == 'P100' ? {'1': 1, '2': 30} : {'1': 24},
+          },
+        }),
+        200,
+      );
+    });
+    await t.tap(find.text('Agregar artículo'));
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    await t.enterText(campo('Buscar artículo'), 'arroz');
+    await t.pump(const Duration(milliseconds: 400));
+    await disco();
+    await t.pump(const Duration(milliseconds: 300));
+    expect(pedidosStock.isNotEmpty, true);
+    expect(pedidosStock.last['porBodega'], true);
+    expect(
+      find.text('Stock 1'),
+      findsOneWidget,
+    ); // bodega 01 de la estación = «1»
+    await foto(t, '57-factumovil-buscar-existencias');
+    await t.tap(find.text('Regresar').last);
+    await t.pump();
+    await disco();
+    await t.pump(const Duration(milliseconds: 300));
+    expect(
+      find.text('Falta 1'),
+      findsOneWidget,
+    ); // 2 en la línea, 1 en la bodega
+    await foto(t, '58-factumovil-lineas-existencias');
+    // #3957 LOTES (parámetro 310 + maestro IN-013): la línea sin lote lleva «Sin lote» en rojo y no se cobra; tocarlo pide
+    // los lotes al servidor (lotes_listar.php, el listado de la web) y el cajero elige uno con existencia que alcance.
+    datos.parametros[310] = '1';
+    datos.articulosLote.add('P100');
+    final pedidosLote = <Map<String, dynamic>>[];
+    conexionClientePrueba = () => MockClient((r) async {
+      if (!r.url.path.endsWith('lotes_listar.php')) {
+        return http.Response('', 503);
+      }
+      pedidosLote.add(jsonDecode(r.body) as Map<String, dynamic>);
+      return http.Response(
+        jsonEncode({
+          'success': true,
+          'requiere_lote': true,
+          'lotes': [
+            {
+              'Lote': 'jul-21',
+              'LoteFechaVence': '2026-11-30 00:00:00.000',
+              'LoteFechaVenceFormato': '30/11/2026',
+              'Cantidad': 1,
+              'estado': 'vencido',
+            },
+            {
+              'Lote': 'nov-26',
+              'LoteFechaVence': '2026-12-20 00:00:00.000',
+              'LoteFechaVenceFormato': '20/12/2026',
+              'Cantidad': 12,
+              'estado': 'proximo',
+            },
+            {
+              'Lote': 'dic-26',
+              'LoteFechaVence': '2027-06-30 00:00:00.000',
+              'LoteFechaVenceFormato': '30/06/2027',
+              'Cantidad': 40,
+              'estado': 'ok',
+            },
+          ],
+          'lote_asignado': null,
+        }),
+        200,
+        headers: {'content-type': 'application/json; charset=utf-8'},
+      );
+    });
+    t.element(find.byType(PantallaCaja)).markNeedsBuild();
+    await t.pump();
+    expect(find.text('Sin lote'), findsOneWidget);
+    await t.tap(find.byKey(const Key('fm-lote-P100')));
+    await disco();
+    await t.pump(const Duration(milliseconds: 300));
+    expect(pedidosLote.single['articulo'], 'P100');
+    expect(find.textContaining('no alcanza'), findsOneWidget); // jul-21: 1 < 2
+    await foto(t, '59-factumovil-elegir-lote');
+    await t.tap(find.text('Lote dic-26'));
+    await t.pump(const Duration(milliseconds: 300));
+    expect(find.text('L dic-26'), findsOneWidget);
+    await foto(t, '59b-factumovil-linea-con-lote');
+    // #3957 Opciones › Impresora: FactuPOS Print del equipo (ahí se empareja la Bluetooth con la cola de la estación).
+    pingPrintPrueba = () async => {
+      'ok': true,
+      'version': '3.9.6',
+      'colas': [
+        {'code': '301', 'empresa': 'demoferre'},
+      ],
+    };
+    final filaEst = (datos.catalogos['estacion'] as List).firstWhere(
+      (e) => e['clave'] == 'actual',
+    ) as Map;
+    final estImp = filaEst['impresion'];
+    filaEst['impresion'] = {
+      'contado': {'ruta': 2, 'impresora': '301'},
+      'credito': {'ruta': 2, 'impresora': '301'},
+      'cotiza': {'ruta': 2, 'impresora': '301'},
+      'comprobante': {'ruta': 4, 'impresora': '0310'},
+    };
+    await t.tap(find.byIcon(Icons.more_vert).first);
+    await t.pump(const Duration(milliseconds: 400));
+    await t.scrollUntilVisible(
+      find.text('Impresora'),
+      200,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await t.tap(find.text('Impresora'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 400));
+    expect(find.textContaining('FactuPOS Print responde'), findsOneWidget);
+    expect(find.text('Cola 301 · Bluetooth'), findsOneWidget);
+    expect(
+      find.textContaining('NO está configurada'),
+      findsOneWidget,
+    ); // la 310
+    await foto(t, '60-factumovil-impresora');
+    await t.tap(find.byIcon(Icons.close).last);
+    await t.pump(const Duration(milliseconds: 400));
+    if (estImp == null) {
+      filaEst.remove('impresion');
+    } else {
+      filaEst['impresion'] = estImp;
+    }
+    pingPrintPrueba = null;
+    // #3957 PUNTOS (MFM-PTS): ⋮ › «Usar puntos» pide al servidor el saldo y el tope de ESTA venta (puntos_paso.php, la
+    // lógica de la web) y aplica el reparto como descuento; la barra «★ N puntos» muestra lo que se está usando.
+    final pasosPts = <String>[];
+    conexionClientePrueba = () => MockClient((r) async {
+      if (!r.url.path.endsWith('puntos_paso.php')) {
+        return http.Response('', 503);
+      }
+      final paso = r.url.queryParameters['paso'] ?? '';
+      final b = jsonDecode(r.body) as Map<String, dynamic>;
+      pasosPts.add(paso);
+      final j = switch (paso) {
+        'saldo' => {
+          'success': true,
+          'habilitado': true,
+          'saldo': 121129,
+          'valor': 1,
+        },
+        'disponible' => {
+          'success': true,
+          'habilitado': true,
+          'ok': true,
+          'saldo': 121129,
+          'valor': 1,
+          'tope': 380,
+          'topeFactura': 380,
+          'aplicadoPuntos': 0,
+          'aplicadoMonto': 0,
+        },
+        _ => {
+          'success': true,
+          'plan': [
+            {
+              'numeroLinea': 1,
+              'puntos': b['puntos'],
+              'monto': b['puntos'],
+              'otros': 0,
+              'descuentoMonto': b['puntos'],
+            },
+          ],
+        },
+      };
+      return http.Response(
+        jsonEncode(j),
+        200,
+        headers: {'content-type': 'application/json; charset=utf-8'},
+      );
+    });
+    t.state<ScaffoldState>(find.byType(Scaffold).first).openEndDrawer();
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 600));
+    await t.scrollUntilVisible(
+      find.text('Usar puntos'),
+      200,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await t.tap(find.text('Usar puntos'));
+    await t.pump();
+    await disco();
+    await t.pump(const Duration(milliseconds: 400));
+    expect(pasosPts, ['disponible']);
+    expect(find.text('MFM-PTS'), findsOneWidget);
+    expect(find.text('380 puntos'), findsOneWidget);
+    await foto(t, '61-factumovil-usar-puntos');
+    await t.enterText(find.byType(TextField).last, '200');
+    await t.tap(find.text('Aplicar'));
+    await t.pump();
+    await disco();
+    await t.pump(const Duration(milliseconds: 400));
+    expect(pasosPts, ['disponible', 'plan']);
+    expect(find.textContaining('usando 200'), findsOneWidget);
+    await foto(t, '61b-factumovil-puntos-aplicados');
+    datos.parametros.remove(310);
+    datos.articulosLote.clear();
+    existenciasEsperaTrasFalla = const Duration(seconds: 30);
+    conexionClientePrueba = null;
     sabor = saborFactuSuper;
     t.view.resetPhysicalSize();
     tmp.deleteSync(recursive: true);

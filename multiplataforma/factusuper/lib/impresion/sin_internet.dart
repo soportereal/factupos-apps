@@ -2,7 +2,8 @@
 /// Dueño (25-nov-2026): «la aplicación va a estar en la misma computadora… conectarse directamente entre las dos
 /// aplicaciones y mandar la impresión directa» · «en caso que no tenga conexión con internet».
 ///
-///   · CON internet la imprime el SERVIDOR (cola, ruta 4), como siempre.
+///   · CON internet la imprime el SERVIDOR (cola, ruta 4), como siempre; con ruta 2/3 (Bluetooth/Bridge) la imprime el
+///     EQUIPO al recibir la factura (Cola._imprimirEnEquipo → venta_texto.php → FactuPOS Print).
 ///   · SIN internet: el COMPROBANTE PROVISIONAL — el mismo tiquete FIPVIVI002 que arma el servidor (ticket.dart, réplica
 ///     byte a byte), con los datos del equipo y el ID PROCESO en lugar del número y la clave — directo a FactuPOS Print de
 ///     esta computadora (127.0.0.1:9302), a la MISMA cola del JSON. jobId = ID proceso (si se repite, no reimprime).
@@ -184,16 +185,8 @@ Future<(bool, String, int)> imprimirProvisional(
 ) async {
   final pq = venta['paquete'] as Map<String, dynamic>;
   final cfg = (pq['impresion'] as Map?) ?? const {};
-  final ruta = const [2, 3].contains(_n(cfg['ruta']).toInt())
-      ? _n(cfg['ruta']).toInt()
-      : 4;
-  // Rutas 2 (Bluetooth) y 3 (Bridge) son del navegador; la app, en la misma computadora, va por FactuPOS Print (ruta 4).
-  if (ruta != 4)
-    return (
-      false,
-      'La impresión sin internet de la app va por FactuPOS Print (ruta 4); esta estación usa la ruta $ruta.',
-      0,
-    );
+  // Rutas 2 (Bluetooth) y 3 (Bridge) también: la app imprime siempre por FactuPOS Print del equipo, que maneja la
+  // impresora (Bluetooth/BLE/SUNMI/USB) en la cola con el número de la estación (#3957, dueño 4-dic).
   if (_t(cfg['impresora']).isEmpty)
     return (false, 'La estación no tiene impresora (cola) configurada', 0);
   final idp = _t(venta['idProceso']).isNotEmpty

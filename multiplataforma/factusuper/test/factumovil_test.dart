@@ -99,6 +99,23 @@ void main() {
       expect(l.bodega, '');
     });
 
+    test('cotización del servidor (#3957 F3): viaja en el paquete, sobrevive a «en espera» y se va con nuevo()', () {
+      final doc = _doc(_datos());
+      Map<String, dynamic> pq() => doc.paquete(
+        pagos: const [],
+        vuelto: 0,
+        transaccionId: 't',
+        cuando: DateTime(2026, 12, 3),
+      );
+      expect(pq().containsKey('cotizacionServidor'), isFalse);
+      doc.cotizacionServidor = '00000000000000007728';
+      expect(pq()['cotizacionServidor'], '00000000000000007728');
+      final copia = _doc(_datos())..restaurar(doc.aMapa());
+      expect(copia.cotizacionServidor, '00000000000000007728');
+      doc.nuevo();
+      expect(doc.cotizacionServidor, isNull);
+    });
+
     test('param 251: la bodega está atada a la estación', () {
       final doc = _doc(_datos(permisos: ['033'], atada: true));
       final l = doc.lineas.first;

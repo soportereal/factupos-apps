@@ -37,6 +37,7 @@ import '../motor/linea.dart';
 import '../motor/redondeo.dart';
 import '../ui/dialogos.dart';
 import '../ui/dialogos_caja.dart';
+import '../ui/solicitar_autorizacion.dart';
 import '../ui/tema.dart';
 import '../ui/vista_lineas.dart';
 
@@ -50,6 +51,17 @@ part 'nota_proceso.dart';
 part 'categorias_movil.dart';
 part 'ultimas_movil.dart';
 part 'ventas_movil.dart';
+part 'enviar_movil.dart';
+part 'imprimir_movil.dart';
+part 'estado_cuenta_movil.dart';
+part 'opciones_movil.dart';
+part 'precio_movil.dart';
+part 'cotizaciones_servidor.dart';
+part 'existencias_movil.dart';
+part 'prevalidar_movil.dart';
+part 'lotes_movil.dart';
+part 'impresora_equipo.dart';
+part 'puntos_movil.dart';
 
 class PantallaCaja extends StatefulWidget {
   final ConfigCaja config;
@@ -79,7 +91,8 @@ class PantallaCaja extends StatefulWidget {
 }
 
 class _EstadoCaja extends State<PantallaCaja> {
-  late final Documento doc = Documento(widget.datos, widget.cajero);
+  late final Documento doc = Documento(widget.datos, widget.cajero)
+    ..exigirLote = sabor.esMovil;
   final _andamio = GlobalKey<ScaffoldState>();
   late final Registro _registro = Registro(
     widget.almacen,
@@ -89,6 +102,12 @@ class _EstadoCaja extends State<PantallaCaja> {
     widget.almacen,
     widget.config.empresa,
     widget.datos,
+  );
+
+  /// FactuMóvil: existencias por bodega pedidas al servidor (solo en memoria, 60 s).
+  late final _Existencias _fmExist = _Existencias(
+    widget.config.llave,
+    widget.cajero.usuario,
   );
 
   /// Las ventas en espera de esta estación (la barra «En espera» de la web).
@@ -118,6 +137,9 @@ class _EstadoCaja extends State<PantallaCaja> {
   bool _cliAbierto = false;
   final _fmNombre = TextEditingController();
   String _fmCliCod = '';
+
+  /// Saldo de puntos del cliente (barra «★ N puntos · Usar», puntos_movil.dart). 0 = sin barra.
+  int _ptsSaldo = 0;
   List<Map<String, dynamic>> _resultados = [];
   int _sel = -1;
 
@@ -212,6 +234,12 @@ class _EstadoCaja extends State<PantallaCaja> {
   void initState() {
     super.initState();
     widget.cola.registro = _registro;
+    // MSE-009 (#4079): el botón «Solicitar» de la clave de supervisor pide con la llave y ESTE cajero.
+    solicitudRemota = SolicitudRemota(
+      llave: widget.config.llave,
+      cajero: widget.cajero.usuario,
+      documento: 'Venta nueva ${sabor.nombre}',
+    );
     _restaurar().then((_) => _pintarEspera());
     _favoritos.refrescar(
       widget.cajero.usuario,
@@ -239,12 +267,19 @@ class _EstadoCaja extends State<PantallaCaja> {
 
   @override
   void dispose() {
+    if (solicitudRemota?.cajero == widget.cajero.usuario)
+      solicitudRemota = null;
     _reloj?.cancel();
     _scrollLado.dispose();
     super.dispose();
   }
 
   /// Cada cambio: se pinta y la venta en curso queda en el disco.
+  /// Solo repinta (sin guardar el documento): para lo que llega del servidor y no cambia la venta (existencias).
+  void _repintar() {
+    if (mounted) setState(() {});
+  }
+
   void _cambio([VoidCallback? f]) {
     setState(f ?? () {});
     _marcadas.removeWhere((i) => i >= doc.lineas.length);
@@ -289,6 +324,7 @@ class _EstadoCaja extends State<PantallaCaja> {
     if (_enviando) return;
     final clientesPend = await _clientes.pendientes();
     if (widget.cola.pendientes.isEmpty &&
+        widget.cola.adelantosPendientes.isEmpty &&
         (await _cajonObj.pendientes()).isEmpty &&
         !clientesPend.any(
           (c) => c['estado'] != 'rechazado' || c['nuevo'] == true,
@@ -350,6 +386,9 @@ class _EstadoCaja extends State<PantallaCaja> {
         '${r.rechazadas} ${r.rechazadas == 1 ? 'venta rechazada' : 'ventas rechazadas'}: revise la lista de ventas',
         error: true,
       );
+    for (final (m, e) in [...r.impresiones, ...r.adelantos]) {
+      _aviso(m, error: e);
+    }
   }
 
   void _foco() => _focoBuscar.requestFocus();
@@ -504,6 +543,11 @@ class _EstadoCaja extends State<PantallaCaja> {
       );
       if (m == null) return _foco();
       r = doc.agregar(art, cantidad, repetido: m);
+    }
+    // FactuMóvil: artículo con control de lote → se elige ya (con internet). Sin lote, la línea nueva no entra.
+    if (r.ok && _fmFaltaLote(r.linea!) && !await _fmElegirLote(r.linea!)) {
+      if (!r.sumada) _cambio(() => doc.lineas.remove(r.linea));
+      return _foco();
     }
     _cambio(() {
       _resultados = [];
@@ -1080,8 +1124,13 @@ class _EstadoCaja extends State<PantallaCaja> {
         error: true,
       );
     }
+    // FactuMóvil: con internet, lo que frenaría la venta en el servidor se sabe AHORA (gate prepago de la web).
+    if (sabor.esMovil && !await _fmPrevalidar(pq)) return _foco();
     try {
-      await widget.cola.agregar(pq);
+      await widget.cola.agregar(
+        pq,
+        adelanto: r.tipoPago == 'credito' ? r.adelanto : null,
+      );
     } catch (e) {
       return _aviso(
         'No se pudo guardar la venta en el equipo: $e',
@@ -1090,6 +1139,7 @@ class _EstadoCaja extends State<PantallaCaja> {
     }
     final deProforma = doc.proformaOrigen;
     doc.proformaOrigen = null;
+    _fmExist.vencer(); // la venta rebaja existencias: se vuelven a pedir
     _cambio(() {
       doc.nuevo();
       _sel = -1;
@@ -1282,6 +1332,8 @@ class _EstadoCaja extends State<PantallaCaja> {
               builder: (_) => _CotizacionesMovil(
                 lista: _espera,
                 puedeBorrar: doc.tienePermiso('060'),
+                llave: widget.config.llave,
+                cajero: widget.cajero.usuario,
                 actual: doc.proformaOrigen,
               ),
             ),
@@ -1294,6 +1346,8 @@ class _EstadoCaja extends State<PantallaCaja> {
           );
     if (accion == null) return _foco();
     if (accion.$1 == 'abrir') return _retomar(accion.$2);
+    if (accion.$1 == 'servidor') return _fmAbrirServidor(accion.$2);
+    if (accion.$1 == 'pedido') return _fmAbrirPedido(accion.$2);
     if (accion.$1 == 'borrar' && mounted) {
       if (await confirmar(
         context,
@@ -1580,6 +1634,42 @@ class _EstadoCaja extends State<PantallaCaja> {
     }
     final imp = ((v['paquete'] as Map?)?['impresion'] as Map?) ?? const {};
     final con = Conexion(llave: widget.config.llave, cajero: quien);
+    // Estación Bluetooth/Bridge: el tiquete lo pide el equipo y sale por SU FactuPOS Print (#3957).
+    if (const [2, 3].contains(int.tryParse('${imp['ruta'] ?? ''}'))) {
+      try {
+        final j = await con.post(rutaVentaTexto, {
+          'numero': '${fac['numero'] ?? ''}',
+          'formato': '${imp['formato'] ?? ''}',
+          'ancho': imp['ancho'] ?? 0,
+          'copias': -1, // reimpresión: solo el original
+          'reimpresion': true,
+        });
+        final e = j['success'] == true
+            ? await imprimirTextos(
+                j,
+                '${imp['impresora'] ?? ''}',
+                widget.config.empresa,
+                're-${fac['numero']}-${DateTime.now().millisecondsSinceEpoch}',
+              )
+            : '${j['error'] ?? ''}';
+        _aviso(
+          e.isEmpty
+              ? 'Reimpresa la factura ${fac['numero']}'
+              : 'No se pudo reimprimir: $e',
+          error: e.isNotEmpty,
+        );
+      } on ErrorConexion catch (e) {
+        _aviso(
+          e.sinInternet
+              ? 'Sin internet: la reimpresión necesita conexión'
+              : 'No se pudo reimprimir: ${e.mensaje}',
+          error: true,
+        );
+      } finally {
+        con.cerrar();
+      }
+      return _foco();
+    }
     try {
       final j = await con.post('venta_reimprimir.php', {
         'numero': '${fac['numero'] ?? ''}',
@@ -1759,12 +1849,34 @@ class _EstadoCaja extends State<PantallaCaja> {
               atajo: 'F6',
             ),
             grupo('Precio'),
-            accion(
-              Icons.percent,
-              'Descuento',
-              doc.lineas.isEmpty ? null : () => y(_accionDescuento),
-              atajo: 'F5',
-            ),
+            if (sabor.esMovil) ...[
+              accion(
+                Icons.percent,
+                'Descuento general',
+                doc.lineas.isEmpty || !doc.tienePermiso('004')
+                    ? null
+                    : () => y(_fmDescuentoGeneral),
+                ayuda: doc.tienePermiso('004')
+                    ? 'Un % a todas las líneas (o a las que elija)'
+                    : 'Sin permiso para aplicar descuentos (004)',
+              ),
+              accion(
+                Icons.sell_outlined,
+                'Tipo de precio',
+                doc.lineas.isEmpty || !doc.tienePermiso('034')
+                    ? null
+                    : () => y(_fmTipoPrecio),
+                ayuda: doc.tienePermiso('034')
+                    ? 'P1…P${widget.datos.nivelesPrecio.isEmpty ? 1 : widget.datos.nivelesPrecio.last} a todas las líneas'
+                    : 'Sin permiso para cambiar tipo de precio (034)',
+              ),
+            ] else
+              accion(
+                Icons.percent,
+                'Descuento',
+                doc.lineas.isEmpty ? null : () => y(_accionDescuento),
+                atajo: 'F5',
+              ),
             accion(
               Icons.description_outlined,
               'Cotización',
@@ -1779,6 +1891,16 @@ class _EstadoCaja extends State<PantallaCaja> {
               doc.lineas.isEmpty ? null : _exoneracion,
               ayuda: 'Exonerar las líneas marcadas (igual que FactuDesk)',
             ),
+            accion(
+              Icons.stars_outlined,
+              'Usar puntos',
+              doc.lineas.isEmpty ? null : () => y(_usarPuntos),
+              ayuda: 'Los puntos del cliente como descuento (MFM-PTS) — necesita internet',
+            ),
+            if (sabor.esMovil) ...[
+              grupo('Mostrar en líneas'),
+              StatefulBuilder(builder: (_, poner) => _fmMostrarEnLineas(poner)),
+            ],
             grupo('Caja'),
             accion(
               Icons.inbox_outlined,
@@ -1786,6 +1908,12 @@ class _EstadoCaja extends State<PantallaCaja> {
               () => y(_cajon),
               atajo: 'F9',
               ayuda: 'Permiso 141 o clave de supervisor — también sin internet',
+            ),
+            accion(
+              Icons.print_outlined,
+              'Impresora',
+              _impresoraEquipo,
+              ayuda: 'FactuPOS Print de este equipo: estado, prueba e impresora Bluetooth',
             ),
             accion(
               Icons.calculate_outlined,
@@ -1856,6 +1984,10 @@ class _EstadoCaja extends State<PantallaCaja> {
       final cod = '${doc.cliente['codigo'] ?? 'SN'}';
       if (cod != _fmCliCod) {
         _fmCliCod = cod;
+        _ptsSaldo = 0;
+        WidgetsBinding.instance.addPostFrameCallback(
+          (_) => _ptsSaldoRevisar(cod),
+        );
         _fmNombre.text =
             cod.toUpperCase() == 'SN' &&
                 '${doc.cliente['nombre']}' == 'CLIENTE CONTADO'
@@ -2879,6 +3011,9 @@ class _EstadoCaja extends State<PantallaCaja> {
       },
       monedas: _monedas,
       guardar: (v) => _clientes.crear(v, widget.cajero.usuario),
+      movil: sabor.esMovil,
+      consultarCedula: _consultarCedula,
+      existente: _clientes.porCedula,
     );
     if (c != null) {
       _cambio(() => doc.asignarCliente(c));
@@ -2886,6 +3021,31 @@ class _EstadoCaja extends State<PantallaCaja> {
       _enviar();
     }
     _foco();
+  }
+
+  /// MCL-001 · la cédula en el padrón de Hacienda (cedula_consultar.php → contribuyente_consultar.php de la web).
+  /// Sin internet no se frena nada: se avisa y se digita a mano.
+  Future<Map<String, dynamic>> _consultarCedula(String cedula) async {
+    final con = Conexion(
+      llave: widget.config.llave,
+      cajero: widget.cajero.usuario,
+    );
+    try {
+      return await con.post(
+        '/apis/shared/venta/factusuper/cedula_consultar.php',
+        {'cedula': cedula},
+        espera: const Duration(seconds: 25),
+      );
+    } on ErrorConexion catch (e) {
+      return {
+        'success': false,
+        'error': e.sinInternet
+            ? 'Sin conexión: digite los datos a mano.'
+            : e.mensaje,
+      };
+    } catch (e) {
+      return {'success': false, 'error': 'No se pudo consultar: $e'};
+    }
   }
 
   Future<void> _clienteEditar() async {
@@ -2911,6 +3071,7 @@ class _EstadoCaja extends State<PantallaCaja> {
       original: {...original, if (act.isNotEmpty) 'actividad': act},
       monedas: _monedas,
       guardar: (v) => _clientes.editar(cod, v, widget.cajero.usuario),
+      movil: sabor.esMovil,
     );
     if (c != null) {
       // Es el MISMO cliente: se actualizan sus datos sin quitar las exoneraciones de las líneas.

@@ -26,6 +26,7 @@ extension _VistaMovil on _EstadoCaja {
           children: [
             _fmBarra(),
             if (_fmCliAbierto) _fmCliPanel(),
+            if (_ptsSaldo > 0 || doc.puntosCanjeados > 0) _fmPuntosBarra(),
             _fmNav(),
             Expanded(
               child: Stack(
@@ -296,7 +297,9 @@ extension _VistaMovil on _EstadoCaja {
                 Icons.description_outlined,
                 'Estado de cuenta',
                 const Color(0xFF0284C7),
-                null,
+                '${c['codigo'] ?? 'SN'}'.toUpperCase() == 'SN'
+                    ? null
+                    : _fmEstadoCuenta,
               ),
             ],
           ),
@@ -532,12 +535,51 @@ extension _VistaMovil on _EstadoCaja {
         ],
       );
     }
+    _fmPedirExistenciasLineas();
     return ListView.builder(
       controller: _scroll,
       padding: const EdgeInsets.fromLTRB(8, 0, 8, 56),
       itemCount: doc.lineas.length,
       itemBuilder: (_, i) => _fmLinea(i, doc.lineas[i]),
     );
+  }
+
+  /// Chip «st N» / «Falta N» (Existencias): pide las de las líneas que todavía no se saben (o vencieron).
+  void _fmPedirExistenciasLineas() {
+    _fmVerCargar();
+    if (!_fmVerPref('falta')) return;
+    final cods = [
+      for (final l in doc.lineas)
+        if (!_fmEsServicio(l.naturaleza, l.cabys)) l.codigo,
+    ];
+    if (cods.isEmpty) return;
+    _fmExist.pedir(cods).then((algo) {
+      if (algo) _repintar();
+    });
+  }
+
+  /// Existencia de la línea en SU bodega: «st N», o en rojo «Falta N» si la cantidad la supera (como la web).
+  Widget? _fmChipExistencia(Linea l) {
+    if (!_fmVerPref('falta') || _fmEsServicio(l.naturaleza, l.cabys)) {
+      return null;
+    }
+    final st = _fmExist.de(l.codigo, doc.bodegaDe(l));
+    if (st == null) return null;
+    final falta = l.cantidad - st;
+    final dec = l.fraccionable != 0 ? 2 : 0;
+    return falta > 0
+        ? _fmChip(
+            'Falta ${fmt(falta, dec)}',
+            const Color(0xFFFEE2E2),
+            const Color(0xFFDC2626),
+            62,
+          )
+        : _fmChip(
+            'st ${fmt(st, 0)}',
+            const Color(0xFFDCFCE7),
+            const Color(0xFF15803D),
+            50,
+          );
   }
 
   Widget _fmChip(String t, Color fondo, Color tinta, double ancho) => Container(
@@ -563,7 +605,8 @@ extension _VistaMovil on _EstadoCaja {
     final descMonto = r2(l.descuentoMonto);
     final subtotal = r2(precioTotal - descMonto);
     final bodegaPropia = l.bodega.isNotEmpty;
-    final verUtil = doc.tienePermiso('064');
+    _fmVerCargar();
+    final verUtil = doc.tienePermiso('064') && _fmVerPref('utilidad');
     Widget celda(
       String r,
       String v, {
@@ -670,28 +713,44 @@ extension _VistaMovil on _EstadoCaja {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 1,
-                    ),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFE2E8F0),
-                      borderRadius: BorderRadius.circular(5),
-                    ),
-                    child: Text(
-                      l.codigo,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: Color(0xFF475569),
+                  if (_fmVerPref('codigo')) ...[
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 1,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFE2E8F0),
+                        borderRadius: BorderRadius.circular(5),
+                      ),
+                      child: Text(
+                        l.codigo,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF475569),
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
+                    const SizedBox(width: 8),
+                  ],
                   Expanded(
-                    child: Text(
-                      l.nombre,
+                    child: Text.rich(
+                      TextSpan(
+                        text: l.nombre,
+                        children: [
+                          if (l.serie.isNotEmpty)
+                            TextSpan(
+                              text: '\n${l.serie}',
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w400,
+                                fontStyle: FontStyle.italic,
+                                color: _Fm.suave,
+                              ),
+                            ),
+                        ],
+                      ),
                       style: const TextStyle(
                         fontSize: 12.5,
                         fontWeight: FontWeight.w700,
@@ -714,38 +773,42 @@ extension _VistaMovil on _EstadoCaja {
                       physics: const NeverScrollableScrollPhysics(),
                       child: Row(
                         children: [
-                          _fmChip(
-                            'd${fmt(l.descuento, 0)}%',
-                            l.descuento > 0
-                                ? const Color(0xFFFEF3C7)
-                                : const Color(0xFFF1F5F9),
-                            l.descuento > 0
-                                ? const Color(0xFFB45309)
-                                : const Color(0xFF64748B),
-                            34,
-                          ),
-                          _fmChip(
-                            'P${l.nivel}',
-                            const Color(0xFFCCFBF1),
-                            const Color(0xFF0D9488),
-                            26,
-                          ),
-                          _fmChip(
-                            'B${doc.bodegaDe(l)}',
-                            bodegaPropia
-                                ? const Color(0xFFFEF3C7)
-                                : const Color(0xFFDBEAFE),
-                            bodegaPropia
-                                ? const Color(0xFFB45309)
-                                : const Color(0xFF2563EB),
-                            30,
-                          ),
-                          _fmChip(
-                            'i${fmt(l.tarifa, 0)}%',
-                            Colors.transparent,
-                            _Fm.tinta,
-                            36,
-                          ),
+                          if (_fmVerPref('descuento'))
+                            _fmChip(
+                              'd${fmt(l.descuento, 0)}%',
+                              l.descuento > 0
+                                  ? const Color(0xFFFEF3C7)
+                                  : const Color(0xFFF1F5F9),
+                              l.descuento > 0
+                                  ? const Color(0xFFB45309)
+                                  : const Color(0xFF64748B),
+                              34,
+                            ),
+                          if (_fmVerPref('precio'))
+                            _fmChip(
+                              'P${l.nivel}',
+                              const Color(0xFFCCFBF1),
+                              const Color(0xFF0D9488),
+                              26,
+                            ),
+                          if (_fmVerPref('bodega'))
+                            _fmChip(
+                              'B${doc.bodegaDe(l)}',
+                              bodegaPropia
+                                  ? const Color(0xFFFEF3C7)
+                                  : const Color(0xFFDBEAFE),
+                              bodegaPropia
+                                  ? const Color(0xFFB45309)
+                                  : const Color(0xFF2563EB),
+                              30,
+                            ),
+                          if (_fmVerPref('iva'))
+                            _fmChip(
+                              'i${fmt(l.tarifa, 0)}%',
+                              Colors.transparent,
+                              _Fm.tinta,
+                              36,
+                            ),
                           if (verUtil)
                             _fmChip(
                               util(),
@@ -757,6 +820,8 @@ extension _VistaMovil on _EstadoCaja {
                                   : const Color(0xFF7C3AED),
                               48,
                             ),
+                          ?_fmChipExistencia(l),
+                          ?_fmChipLote(l),
                         ],
                       ),
                     ),
@@ -913,6 +978,7 @@ extension _VistaMovil on _EstadoCaja {
         builder: (_) => _BusquedaMovil(
           doc: doc,
           datos: widget.datos,
+          exist: _fmExist,
           alAgregar: _fmAgregarDesde,
         ),
       ),
@@ -975,6 +1041,11 @@ extension _VistaMovil on _EstadoCaja {
           pendientes: widget.cola.pendientes.length,
           alEsteEquipo: _verVentas,
           alAbrirLocal: _fmDetalleVenta,
+          empresa: widget.config.empresa,
+          comprobante:
+              ((widget.datos.estacion['impresion'] as Map?)?['comprobante']
+                  as Map?) ??
+              const {},
         ),
       ),
     );
@@ -982,9 +1053,12 @@ extension _VistaMovil on _EstadoCaja {
   }
 
   /// Cliente genérico (SN, S/N, 0 o vacío): no tiene «últimas compras».
-  bool get _fmClienteGenerico => const {'', 'SN', 'S/N', '0'}.contains(
-    '${doc.cliente['codigo'] ?? ''}'.trim().toUpperCase(),
-  );
+  bool get _fmClienteGenerico => const {
+    '',
+    'SN',
+    'S/N',
+    '0',
+  }.contains('${doc.cliente['codigo'] ?? ''}'.trim().toUpperCase());
 
   /// Últimas compras del cliente (components/factumovil/ultimas_compras) a pantalla completa. Necesita conexión.
   Future<void> _fmUltimas() async {
@@ -1005,10 +1079,7 @@ extension _VistaMovil on _EstadoCaja {
 
   /// «Agregar» de Últimas compras: agrega con las reglas de siempre y, si quedó una línea NUEVA, le repite el trato de la
   /// última venta (Documento.repetirTrato). Si se SUMÓ a una línea que ya estaba, esa línea conserva su precio.
-  Future<(bool, String)> _fmRepetir(
-    Map<String, dynamic> h,
-    String cant,
-  ) async {
+  Future<(bool, String)> _fmRepetir(Map<String, dynamic> h, String cant) async {
     final cod = '${h['ArticuloCodigo'] ?? ''}'.trim();
     final art = widget.datos.articuloExacto(cod);
     if (art == null) {
@@ -1478,14 +1549,17 @@ Widget _fmEtiqueta(String t, Color fondo, Color tinta) => Container(
 
 /// Buscar artículos (components/factumovil/busqueda): cada tarjeta con su bodega, su lista de precio, la cantidad y
 /// «+ Agregar». La pantalla queda abierta para seguir agregando (como la web).
+/// Existencias (con conexión): «Stock N» de la bodega elegida y, en el combo, cuánto hay en cada bodega.
 class _BusquedaMovil extends StatefulWidget {
   final Documento doc;
   final DatosCaja datos;
+  final _Existencias exist;
   final Future<String> Function(Map<String, dynamic>, String, String, int)
   alAgregar;
   const _BusquedaMovil({
     required this.doc,
     required this.datos,
+    required this.exist,
     required this.alAgregar,
   });
 
@@ -1503,9 +1577,36 @@ class _EstadoBusquedaMovil extends State<_BusquedaMovil> {
   Documento get doc => widget.doc;
   String get _bodegaEst => '${widget.datos.estacion['bodega'] ?? ''}'.trim();
 
-  void _buscar(String t) => setState(
-    () => _res = t.trim().isEmpty ? [] : widget.datos.buscar(t, limite: 60),
-  );
+  Timer? _esperaStock;
+
+  void _buscar(String t) {
+    setState(
+      () => _res = t.trim().isEmpty ? [] : widget.datos.buscar(t, limite: 60),
+    );
+    // La existencia se pide al servidor cuando el vendedor deja de escribir (como la web, que la trae con la búsqueda).
+    _esperaStock?.cancel();
+    _esperaStock = Timer(const Duration(milliseconds: 350), () {
+      final cods = [
+        for (final a in _res)
+          if (!_fmEsServicio(
+            '${a['naturaleza'] ?? '1'}',
+            '${a['cabys'] ?? ''}',
+          ))
+            '${a['codigo'] ?? ''}',
+      ];
+      if (cods.isEmpty) return;
+      widget.exist.pedir(cods).then((algo) {
+        if (algo && mounted) setState(() {});
+      });
+    });
+  }
+
+  @override
+  void dispose() {
+    _esperaStock?.cancel();
+    _q.dispose();
+    super.dispose();
+  }
 
   Future<void> _agregar(Map<String, dynamic> a) async {
     final cod = '${a['codigo'] ?? ''}';
@@ -1591,11 +1692,10 @@ class _EstadoBusquedaMovil extends State<_BusquedaMovil> {
   ) {
     final cod = '${a['codigo'] ?? ''}';
     final iva = ((a['tarifa_iva'] as num?) ?? 0).toDouble();
-    final nat = '${a['naturaleza'] ?? '1'}';
-    final cabys = '${a['cabys'] ?? ''}';
-    final servicio =
-        nat == '2' ||
-        (cabys.isNotEmpty && '6789'.contains(cabys.substring(0, 1)));
+    final servicio = _fmEsServicio(
+      '${a['naturaleza'] ?? '1'}',
+      '${a['cabys'] ?? ''}',
+    );
     final niveles = <int>[
       for (final n in widget.datos.nivelesPrecio)
         if (doc.precioPara(cod, n)?.$2 == n) n,
@@ -1607,6 +1707,7 @@ class _EstadoBusquedaMovil extends State<_BusquedaMovil> {
     final p = doc.precioPara(cod, nivel);
     final bod = _bodega[cod] ?? _bodegaEst;
     final cant = _cant[cod] ?? 1;
+    final stock = servicio ? null : widget.exist.de(cod, bod);
     String txtNivel(int n) {
       final x = doc.precioPara(cod, n);
       if (x == null) return 'P$n';
@@ -1709,10 +1810,13 @@ class _EstadoBusquedaMovil extends State<_BusquedaMovil> {
                       for (final b in bodegas)
                         DropdownMenuItem(
                           value: '${b['codigo']}',
-                          child: Text(
-                            '${b['nombre'] ?? b['codigo']}',
-                            overflow: TextOverflow.ellipsis,
-                          ),
+                          child: Text(() {
+                            final n = '${b['nombre'] ?? b['codigo']}';
+                            final x = servicio
+                                ? null
+                                : widget.exist.de(cod, '${b['codigo']}');
+                            return x == null ? n : '$n · ${fmt(x, 0)}';
+                          }(), overflow: TextOverflow.ellipsis),
                         ),
                     ],
                     onChanged: puedeBod
@@ -1726,6 +1830,18 @@ class _EstadoBusquedaMovil extends State<_BusquedaMovil> {
                 const Color(0xFFF1F5F9),
                 const Color(0xFF475569),
               ),
+              if (stock != null) ...[
+                const SizedBox(width: 6),
+                _fmEtiqueta(
+                  'Stock ${fmt(stock, 0)}',
+                  stock <= 0
+                      ? const Color(0xFFFEE2E2)
+                      : const Color(0xFFDCFCE7),
+                  stock <= 0
+                      ? const Color(0xFFDC2626)
+                      : const Color(0xFF15803D),
+                ),
+              ],
             ],
           ),
           const SizedBox(height: 6),

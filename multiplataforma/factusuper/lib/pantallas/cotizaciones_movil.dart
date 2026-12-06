@@ -2,15 +2,20 @@
 // El diálogo de la caja (MV-114) en el celular dejaba el nombre en una columna de una letra (el total y el basurero se
 // comían el ancho). Acá: pantalla completa con la barra navy de búsqueda y una tarjeta por cotización.
 // → ('abrir' | 'borrar', id) o null — lo mismo que dialogoProformas, así _verProformas no cambia su lógica.
+// #3957 F3: pestañas «Este equipo · Servidor · Pedidos» (= las pestañas Cotizaciones | Pedidos de la web) →
+//   ('servidor', número de 20) | ('pedido', número del pedido). Ver cotizaciones_servidor.dart.
 part of 'caja.dart';
 
 class _CotizacionesMovil extends StatefulWidget {
   final List<Map<String, dynamic>> lista;
   final bool puedeBorrar;
   final String? actual;
+  final String llave, cajero;
   const _CotizacionesMovil({
     required this.lista,
     required this.puedeBorrar,
+    required this.llave,
+    required this.cajero,
     this.actual,
   });
   @override
@@ -20,6 +25,55 @@ class _CotizacionesMovil extends StatefulWidget {
 class _EstadoCotizacionesMovil extends State<_CotizacionesMovil> {
   final _q = TextEditingController();
   String _filtro = '';
+  int _vista = 0; // 0 este equipo · 1 servidor · 2 pedidos
+
+  Widget _pestanas() {
+    Widget p(int i, String t, IconData ico) {
+      final sel = _vista == i;
+      return Expanded(
+        child: InkWell(
+          onTap: () => setState(() => _vista = i),
+          child: Container(
+            height: 44,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              border: Border(
+                bottom: BorderSide(
+                  color: sel ? _Fm.acento : Colors.transparent,
+                  width: 3,
+                ),
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(ico, size: 17, color: sel ? _Fm.acento : _Fm.suave),
+                const SizedBox(width: 4),
+                Text(
+                  t,
+                  style: TextStyle(
+                    fontWeight: sel ? FontWeight.w700 : FontWeight.w500,
+                    color: sel ? _Fm.acento : _Fm.suave,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Material(
+      color: Colors.white,
+      child: Row(
+        children: [
+          p(0, 'Este equipo', Icons.phone_android),
+          p(1, 'Servidor', Icons.cloud_outlined),
+          p(2, 'Pedidos', Icons.shopping_cart_checkout),
+        ],
+      ),
+    );
+  }
 
   static String _hora(Object? t) {
     final d = DateTime.tryParse('$t')?.toLocal();
@@ -48,35 +102,56 @@ class _EstadoCotizacionesMovil extends State<_CotizacionesMovil> {
       appBar: _fmBarraBusqueda(
         context,
         q: _q,
-        pista: 'Buscar cotización',
+        pista: 'Buscar por número o cliente',
         alEscribir: (t) => setState(() => _filtro = t.trim()),
       ),
-      body: l.isEmpty
-          ? Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Text(
-                  widget.lista.isEmpty
-                      ? 'No hay cotizaciones guardadas en este equipo'
-                      : 'No se encontró «$_filtro»',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(color: _Fm.suave),
-                ),
-              ),
-            )
-          : ListView(
-              padding: const EdgeInsets.all(10),
-              children: [
-                Padding(
-                  padding: const EdgeInsets.only(left: 4, bottom: 6),
-                  child: Text(
-                    '${l.length} ${l.length == 1 ? 'guardada' : 'guardadas'} en este equipo',
-                    style: const TextStyle(fontSize: 13, color: _Fm.suave),
+      body: Column(
+        children: [
+          _pestanas(),
+          Expanded(
+            child: _vista == 0
+                ? l.isEmpty
+                      ? Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(24),
+                            child: Text(
+                              widget.lista.isEmpty
+                                  ? 'No hay cotizaciones guardadas en este equipo'
+                                  : 'No se encontró «$_filtro»',
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(color: _Fm.suave),
+                            ),
+                          ),
+                        )
+                      : ListView(
+                          padding: const EdgeInsets.all(10),
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.only(
+                                left: 4,
+                                bottom: 6,
+                              ),
+                              child: Text(
+                                '${l.length} ${l.length == 1 ? 'guardada' : 'guardadas'} en este equipo',
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  color: _Fm.suave,
+                                ),
+                              ),
+                            ),
+                            for (final p in l) _tarjeta(p),
+                          ],
+                        )
+                : _CotServidor(
+                    key: ValueKey(_vista),
+                    llave: widget.llave,
+                    cajero: widget.cajero,
+                    filtro: _filtro,
+                    pedidos: _vista == 2,
                   ),
-                ),
-                for (final p in l) _tarjeta(p),
-              ],
-            ),
+          ),
+        ],
+      ),
     );
   }
 

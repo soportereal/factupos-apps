@@ -9,8 +9,10 @@
 ///   · el cambio se aplica YA en el equipo y sube por cliente_guardar.php ANTES que las ventas;
 ///   · un cliente NUEVO lleva código provisional N-caja-sucursal-usuario-hhmmss-día; el REAL lo da el servidor y se
 ///     cambia en todo el equipo (cliente, ventas pendientes, venta en curso). Solo con cédula NUEVA.
-/// 🔑 La app usa siempre la ventana básica (MV-110): la web, con internet, abre el modal oficial MCL-001 de FactuDesk,
-///    que no está en las APIs de la llave.
+/// 🔑 Escritorio: la ventana básica (MV-110). Celular: la misma ventana a lo ancho como MCL-001 (#3957), con la consulta
+///    de la cédula en Hacienda (cedula_consultar.php). Lo demás del modal oficial MCL-001 de FactuDesk (exoneraciones,
+///    comisiones, bitácora…)
+///    no está en las APIs de la llave.
 library;
 
 import '../datos/almacen.dart';

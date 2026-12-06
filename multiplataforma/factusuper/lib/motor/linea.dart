@@ -133,6 +133,19 @@ class Linea {
   double? descMonto;
   Exoneracion? exo;
 
+  /// LOTE elegido (#3957, artículos con control de lote y parámetro 310): código y vencimiento (yyyy-MM-dd). Vacío = sin lote.
+  String lote = '', loteFecha = '';
+
+  /// «Detalle / Serie» de la línea (#3957, MFM-EDIT; ProformaHija.ArticuloSerie, hasta 500). Sale en el tiquete.
+  String serie = '';
+
+  /// CANJE DE PUNTOS (#3957, MFM-PTS): puntos que tomó esta línea y el descuento que tenía SIN el canje (canjeOtros).
+  /// El descuento de la línea queda = otros + canje (por monto, código 08 de Hacienda en el servidor). Para quitarlo se
+  /// vuelve a lo que tenía antes ([canjeDescAntes] / [canjeMontoAntes]).
+  int canjePuntos = 0;
+  double canjeOtros = 0, canjeDescAntes = 0;
+  double? canjeMontoAntes;
+
   /// Quién autorizó cada permiso en esta línea (permiso → usuario), como `l.autorizaciones` de la web.
   final Map<String, String> autorizaciones = {};
 

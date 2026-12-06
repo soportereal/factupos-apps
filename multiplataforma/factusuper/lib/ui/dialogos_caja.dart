@@ -894,6 +894,12 @@ Future<Map<String, dynamic>?> dialogoClienteEditar(
     Map<String, dynamic> valores,
   )
   guardar,
+  // MCL-001 móvil (#3957): pantalla completa, campos a lo ancho y «Más datos» plegado.
+  bool movil = false,
+  // Alta: consulta la cédula en el padrón de Hacienda (cedula_consultar.php) → nombre, tipo, actividades, domicilio.
+  Future<Map<String, dynamic>> Function(String cedula)? consultarCedula,
+  // Alta: el cliente que ya tiene esa cédula en el equipo (se avisa antes de guardar).
+  Map<String, dynamic>? Function(String cedula)? existente,
 }) {
   final ctl = <String, TextEditingController>{
     for (final k in camposCliente)
@@ -910,6 +916,12 @@ Future<Map<String, dynamic>?> dialogoClienteEditar(
   };
   var error = '';
   var guardando = false;
+  // Consulta de la cédula (solo alta).
+  var estadoCedula = '';
+  var estadoOk = true;
+  var consultando = false;
+  var dirAuto = '';
+  var actividades = <Map<String, dynamic>>[];
   const tipos = {
     '01': '01 - Cédula Física',
     '02': '02 - Cédula Jurídica',
@@ -947,6 +959,80 @@ Future<Map<String, dynamic>?> dialogoClienteEditar(
           });
         }
 
+        // Igual que verificarCedula() de MCL-001: el nombre solo se llena si está vacío; la dirección, si está vacía o
+        // si la había puesto una consulta anterior; las actividades vienen en la misma respuesta.
+        Future<void> consultar() async {
+          if (consultarCedula == null || consultando) return;
+          final ced = ctl['cedula']!.text.replaceAll(RegExp(r'\D'), '');
+          if (ced.length < 9 || ced.length > 12) {
+            return set(() {
+              estadoCedula = 'Digite la cédula completa (9 a 12 números).';
+              estadoOk = false;
+            });
+          }
+          final ya = existente?.call(ced);
+          set(() {
+            consultando = true;
+            estadoCedula = 'Consultando en Hacienda…';
+            estadoOk = true;
+          });
+          final j = await consultarCedula(ced);
+          if (!ctx.mounted) return;
+          set(() {
+            consultando = false;
+            final nombre = '${j['nombre'] ?? ''}'.trim();
+            if (j['success'] == true && nombre.isNotEmpty) {
+              if (ctl['nombre']!.text.trim().isEmpty) {
+                ctl['nombre']!.text = nombre;
+              }
+              final t = '${j['tipoIdentificacion'] ?? ''}'.trim();
+              if (tipos.containsKey(t)) tipoCedula = t;
+              final dom = j['domicilio'];
+              if (dom is Map) {
+                final texto = [dom['provincia'], dom['canton'], dom['distrito']]
+                    .map((x) => '${x ?? ''}'.trim())
+                    .where((x) => x.isNotEmpty)
+                    .join(', ');
+                final dir = ctl['direccion']!.text.trim();
+                if (texto.isNotEmpty && (dir.isEmpty || dir == dirAuto)) {
+                  ctl['direccion']!.text = texto;
+                  dirAuto = texto;
+                }
+              }
+              actividades = [
+                for (final a in (j['actividades'] as List? ?? const []))
+                  if (a is Map && '${a['codigo'] ?? ''}'.trim().isNotEmpty)
+                    Map<String, dynamic>.from(a),
+              ];
+              if (actividades.isNotEmpty &&
+                  !actividades.any(
+                    (a) => '${a['codigo']}' == ctl['actividad']!.text.trim(),
+                  )) {
+                final pred =
+                    actividades
+                        .where((a) => a['predeterminada'] == true)
+                        .firstOrNull ??
+                    actividades.first;
+                ctl['actividad']!.text = '${pred['codigo']}';
+              }
+              estadoCedula = '✓ $nombre';
+              if (j['esContribuyente'] == false) {
+                estadoCedula += ' · no está inscrito en Hacienda: regístrelo como no contribuyente';
+              }
+              estadoOk = true;
+            } else {
+              estadoCedula =
+                  '⚠ ${'${j['error'] ?? ''}'.trim().isEmpty ? 'Sin datos en Hacienda: digite el nombre' : j['error']}';
+              estadoOk = false;
+            }
+            if (ya != null) {
+              estadoCedula +=
+                  '\n⚠ Ya existe el cliente ${ya['codigo']} · ${ya['nombre']} con esa cédula: elíjalo en Clientes.';
+              estadoOk = false;
+            }
+          });
+        }
+
         String req(String t, {bool fe = false}) =>
             (fe ? conFactura : true) ? '$t *' : t;
         Widget campo(
@@ -957,8 +1043,10 @@ Future<Map<String, dynamic>?> dialogoClienteEditar(
           bool soloLectura = false,
           TextInputType? teclado,
           bool foco = false,
+          Widget? sufijo,
+          ValueChanged<String>? alEnviar,
         }) => SizedBox(
-          width: ancho,
+          width: movil ? double.infinity : ancho,
           child: TextField(
             controller: ctl[k],
             autofocus: foco,
@@ -968,21 +1056,210 @@ Future<Map<String, dynamic>?> dialogoClienteEditar(
               labelText: etiqueta,
               hintText: ayuda,
               filled: soloLectura ? true : null,
+              suffixIcon: sufijo,
             ),
-            onSubmitted: (_) => enviar(),
+            onSubmitted: alEnviar ?? (_) => enviar(),
           ),
         );
+        final conConsulta = esNuevo && consultarCedula != null;
+        Widget tipoId() => SizedBox(
+          width: movil ? double.infinity : 260,
+          child: DropdownButtonFormField<String>(
+            // La consulta puede cambiar el tipo: la llave lo redibuja.
+            key: ValueKey('tipo-$tipoCedula'),
+            initialValue: tipos.containsKey(tipoCedula) ? tipoCedula : '01',
+            isExpanded: true,
+            decoration: const InputDecoration(
+              labelText: 'Tipo de identificación',
+            ),
+            items: [
+              for (final e in tipos.entries)
+                DropdownMenuItem(value: e.key, child: Text(e.value)),
+            ],
+            onChanged: (v) => tipoCedula = v ?? '01',
+          ),
+        );
+        Widget cedula() => campo(
+          'cedula',
+          // Alta: siempre obligatoria. Edición: solo con factura electrónica.
+          esNuevo ? 'Cédula / ID *' : req('Cédula / ID', fe: true),
+          foco: esNuevo,
+          teclado: movil ? TextInputType.number : null,
+          sufijo: conConsulta
+              ? (consultando
+                    ? const Padding(
+                        padding: EdgeInsets.all(12),
+                        child: SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                      )
+                    : IconButton(
+                        tooltip: 'Consultar en Hacienda',
+                        icon: const Icon(Icons.travel_explore),
+                        onPressed: consultar,
+                      ))
+              : null,
+          alEnviar: conConsulta ? (_) => consultar() : null,
+        );
+        Widget avisoCedula() => SizedBox(
+          width: movil ? double.infinity : 534,
+          child: Text(
+            estadoCedula,
+            style: TextStyle(
+              color: estadoOk ? Marca.verdeOscuro : Marca.ambar,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        );
+        // Actividades del padrón: se elige una con un toque (la web las guarda todas; la app manda la elegida, que
+        // queda como predeterminada). Sin consulta (o sin internet) se digita el código a mano.
+        Widget actividad() => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            campo(
+              'actividad',
+              esNuevo
+                  ? req('Actividad económica', fe: true)
+                  : 'Actividad económica',
+              ayuda: 'ej. 4711.0',
+              soloLectura: !esNuevo,
+            ),
+            if (esNuevo && actividades.isNotEmpty)
+              SizedBox(
+                width: movil ? double.infinity : 534,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (final a in actividades)
+                      ChoiceChip(
+                        label: Text(
+                          '${a['codigo']} · ${a['nombre'] ?? ''}',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        selected:
+                            ctl['actividad']!.text.trim() == '${a['codigo']}',
+                        onSelected: (_) => set(
+                          () => ctl['actividad']!.text = '${a['codigo']}',
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+          ],
+        );
+
+        final selMoneda = SizedBox(
+          width: movil ? double.infinity : 260,
+          child: DropdownButtonFormField<String>(
+            initialValue: moneda,
+            isExpanded: true,
+            decoration: const InputDecoration(labelText: 'Moneda'),
+            items: [
+              for (final e in listaMonedas.entries)
+                DropdownMenuItem(value: e.key, child: Text(e.value)),
+            ],
+            onChanged: (v) => moneda = v ?? 'CRC',
+          ),
+        );
+        final marcas = Wrap(
+          spacing: 20,
+          children: [
+            for (final (k, t) in const [
+              ('exento', 'Exento de IVA'),
+              ('no_forzar_credito', 'No forzar crédito'),
+            ])
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Checkbox(
+                    value: checks[k],
+                    onChanged: (v) => set(() => checks[k] = v ?? false),
+                  ),
+                  Text(t),
+                ],
+              ),
+          ],
+        );
+        // Lo que se pide siempre (la pestaña «Esencial» de MCL-001).
+        final principales = <Widget>[
+          tipoId(),
+          cedula(),
+          if (estadoCedula.isNotEmpty) avisoCedula(),
+          campo(
+            'nombre',
+            req('Nombre jurídico / Razón social'),
+            ancho: 534,
+            foco: !esNuevo,
+          ),
+          campo(
+            'comercial',
+            'Nombre comercial',
+            ancho: 534,
+            ayuda: '(vacío = el nombre)',
+          ),
+          campo(
+            'email_factura',
+            req('Email facturación', fe: true),
+            ancho: 534,
+            ayuda: 'correo@ejemplo.com, otro@ejemplo.com',
+            teclado: movil ? TextInputType.emailAddress : null,
+          ),
+          campo(
+            'telefonos',
+            'Teléfonos',
+            teclado: movil ? TextInputType.phone : null,
+          ),
+          campo('direccion', 'Dirección', ancho: 534),
+          actividad(),
+        ];
+        // Contacto, clasificación y crédito.
+        final otros = <Widget>[
+          campo('email_general', 'Email general', ancho: 260),
+          campo('email_cobro', 'Email estado de cuenta', ancho: 260),
+          campo('contacto', 'Contacto'),
+          campo(
+            'tipo_precio',
+            'Tipo de precio (1-10)',
+            ancho: 170,
+            teclado: TextInputType.number,
+          ),
+          campo(
+            'descuento',
+            'Descuento %',
+            ancho: 170,
+            teclado: TextInputType.number,
+          ),
+          selMoneda,
+          campo(
+            'monto_credito',
+            'Monto de crédito',
+            ancho: 170,
+            teclado: TextInputType.number,
+          ),
+          campo(
+            'plazo',
+            'Plazo (días)',
+            ancho: 170,
+            teclado: TextInputType.number,
+          ),
+        ];
 
         return AlertDialog(
+          insetPadding: movil
+              ? const EdgeInsets.symmetric(horizontal: 8, vertical: 16)
+              : const EdgeInsets.symmetric(horizontal: 40, vertical: 24),
           title: tituloDialogo(
             titulo,
-            codigo: 'MV-110',
+            codigo: movil ? 'MCL-001' : 'MV-110',
             icono: esNuevo
                 ? Icons.person_add_alt_1_outlined
                 : Icons.manage_accounts_outlined,
           ),
           content: SizedBox(
-            width: 820,
+            width: movil ? MediaQuery.sizeOf(context).width : 820,
             child: SingleChildScrollView(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -990,134 +1267,37 @@ Future<Map<String, dynamic>?> dialogoClienteEditar(
                 children: [
                   Text(nota, style: const TextStyle(color: Marca.tintaSuave)),
                   const SizedBox(height: 14),
-                  Wrap(
-                    spacing: 14,
-                    runSpacing: 14,
-                    children: [
-                      SizedBox(
-                        width: 260,
-                        child: DropdownButtonFormField<String>(
-                          initialValue: tipos.containsKey(tipoCedula)
-                              ? tipoCedula
-                              : '01',
-                          decoration: const InputDecoration(
-                            labelText: 'Tipo de identificación',
+                  if (movil) ...[
+                    for (final w in principales)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: w,
+                      ),
+                    ExpansionTile(
+                      tilePadding: EdgeInsets.zero,
+                      title: const Text('Más datos'),
+                      subtitle: const Text(
+                        'Contacto, precio, descuento y crédito',
+                        style: TextStyle(color: Marca.tintaSuave),
+                      ),
+                      children: [
+                        for (final w in otros)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 12),
+                            child: w,
                           ),
-                          items: [
-                            for (final e in tipos.entries)
-                              DropdownMenuItem(
-                                value: e.key,
-                                child: Text(e.value),
-                              ),
-                          ],
-                          onChanged: (v) => tipoCedula = v ?? '01',
-                        ),
-                      ),
-                      campo(
-                        'cedula',
-                        req('Cédula / ID', fe: !esNuevo) +
-                            (esNuevo && !conFactura ? ' *' : ''),
-                        foco: esNuevo,
-                      ),
-                      campo(
-                        'nombre',
-                        req('Nombre jurídico / Razón social'),
-                        ancho: 534,
-                        foco: !esNuevo,
-                      ),
-                      campo(
-                        'comercial',
-                        'Nombre comercial',
-                        ancho: 534,
-                        ayuda: '(vacío = el nombre)',
-                      ),
-                      campo(
-                        'email_factura',
-                        req('Email facturación', fe: true),
-                        ancho: 534,
-                        ayuda: 'correo@ejemplo.com, otro@ejemplo.com',
-                      ),
-                      campo('email_general', 'Email general', ancho: 260),
-                      campo(
-                        'email_cobro',
-                        'Email estado de cuenta',
-                        ancho: 260,
-                      ),
-                      campo('telefonos', 'Teléfonos'),
-                      campo('contacto', 'Contacto'),
-                      campo('direccion', 'Dirección', ancho: 534),
-                      campo(
-                        'actividad',
-                        esNuevo
-                            ? req('Actividad económica', fe: true)
-                            : 'Actividad económica',
-                        ayuda: 'ej. 4711.0',
-                        soloLectura: !esNuevo,
-                      ),
-                      campo(
-                        'tipo_precio',
-                        'Tipo de precio (1-10)',
-                        ancho: 170,
-                        teclado: TextInputType.number,
-                      ),
-                      campo(
-                        'descuento',
-                        'Descuento %',
-                        ancho: 170,
-                        teclado: TextInputType.number,
-                      ),
-                      SizedBox(
-                        width: 260,
-                        child: DropdownButtonFormField<String>(
-                          initialValue: moneda,
-                          decoration: const InputDecoration(
-                            labelText: 'Moneda',
-                          ),
-                          items: [
-                            for (final e in listaMonedas.entries)
-                              DropdownMenuItem(
-                                value: e.key,
-                                child: Text(e.value),
-                              ),
-                          ],
-                          onChanged: (v) => moneda = v ?? 'CRC',
-                        ),
-                      ),
-                      campo(
-                        'monto_credito',
-                        'Monto de crédito',
-                        ancho: 170,
-                        teclado: TextInputType.number,
-                      ),
-                      campo(
-                        'plazo',
-                        'Plazo (días)',
-                        ancho: 170,
-                        teclado: TextInputType.number,
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 20,
-                    children: [
-                      for (final (k, t) in const [
-                        ('exento', 'Exento de IVA'),
-                        ('no_forzar_credito', 'No forzar crédito'),
-                      ])
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Checkbox(
-                              value: checks[k],
-                              onChanged: (v) =>
-                                  set(() => checks[k] = v ?? false),
-                            ),
-                            Text(t),
-                          ],
-                        ),
-                    ],
-                  ),
+                        marcas,
+                      ],
+                    ),
+                  ] else ...[
+                    Wrap(
+                      spacing: 14,
+                      runSpacing: 14,
+                      children: [...principales, ...otros],
+                    ),
+                    const SizedBox(height: 8),
+                    marcas,
+                  ],
                   if (error.isNotEmpty)
                     Padding(
                       padding: const EdgeInsets.only(top: 8),

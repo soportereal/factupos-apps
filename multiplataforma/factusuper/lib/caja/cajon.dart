@@ -96,6 +96,49 @@ Future<String> alPuerto(
   }
 }
 
+/// Cola como la nombra FactuPOS Print: sin ceros a la izquierda («00301» → «301», «000» → «0»).
+String colaNormal(String c) {
+  final t = c.trim();
+  if (t.isEmpty) return '';
+  final s = t.replaceFirst(RegExp(r'^0+'), '');
+  return s.isEmpty ? '0' : s;
+}
+
+/// Solo para las pruebas de pantalla (sin E/S real).
+Future<Map<String, dynamic>?> Function()? pingPrintPrueba;
+
+/// ¿FactuPOS Print responde en este equipo? → su /ping ({ok, colas:[…]}), o null si no contesta.
+/// Las colas vienen como {code, empresa} (Android) o {queue, empresa, impresora} (Windows/Linux).
+Future<Map<String, dynamic>?> pingPrint({http.Client? cliente}) async {
+  if (pingPrintPrueba != null) return pingPrintPrueba!();
+  final c = cliente ?? http.Client();
+  try {
+    final r = await c
+        .get(Uri.parse('$puertoPrint/ping'))
+        .timeout(const Duration(seconds: 4));
+    final j = jsonDecode(r.body);
+    return j is Map && j['ok'] == true ? Map<String, dynamic>.from(j) : null;
+  } catch (_) {
+    return null;
+  } finally {
+    if (cliente == null) c.close();
+  }
+}
+
+/// Las colas que FactuPOS Print tiene configuradas para ESTA empresa (o para todas): cola → nombre de la impresora.
+Map<String, String> colasDePrint(Map<String, dynamic> ping, String empresa) {
+  final emp = empresaCola(empresa);
+  return {
+    for (final x in (ping['colas'] as List?) ?? const [])
+      if (x is Map &&
+          colaNormal('${x['code'] ?? x['queue'] ?? ''}').isNotEmpty &&
+          ('${x['empresa'] ?? ''}'.trim().isEmpty ||
+              empresaCola('${x['empresa']}') == emp))
+        colaNormal('${x['code'] ?? x['queue']}'): '${x['impresora'] ?? ''}'
+            .trim(),
+  };
+}
+
 class Cajon {
   final Almacen almacen;
   final ConfigCaja config;
@@ -164,10 +207,8 @@ class Cajon {
       'autoriza': autoriza,
     };
     String error;
-    final ruta = int.tryParse('${cfg['ruta'] ?? 4}') ?? 4;
-    if (ruta != 4) {
-      error = 'Sin internet el cajón solo se abre con FactuPOS Print (ruta 4 de la estación).';
-    } else {
+    // Toda ruta (2/3/4) sale por FactuPOS Print del equipo (#3957).
+    {
       error = await alPuerto(
         '${ap['impresora']}',
         config.empresa,

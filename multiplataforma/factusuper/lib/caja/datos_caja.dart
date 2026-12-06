@@ -42,6 +42,12 @@ class DatosCaja {
   }) {
     if (catalogos != null) {
       this.catalogos = catalogos;
+      articulosLote
+        ..clear()
+        ..addAll({
+          for (final a in _filas(catalogos['articulos_lote']))
+            _t(a['codigo']).toUpperCase(),
+        });
       parametros
         ..clear()
         ..addAll({
@@ -127,6 +133,14 @@ class DatosCaja {
 
   Decimales get decimales => Decimales.desdeParametros(parametros);
   String param(int n, String def) => parametros[n]?.trim() ?? def;
+
+  /// Artículos con CONTROL DE LOTE (IN-013), del catálogo (#3957).
+  final Set<String> articulosLote = {};
+
+  /// ¿Esta línea tiene que salir con su lote? Parámetro 310 encendido y el artículo en el maestro de lotes.
+  bool llevaLote(String codigo) =>
+      param(310, '0') == '1' &&
+      articulosLote.contains(codigo.trim().toUpperCase());
 
   /// Exacto por código o por código de barras (lo que manda el lector).
   Map<String, dynamic>? articuloExacto(String texto) {

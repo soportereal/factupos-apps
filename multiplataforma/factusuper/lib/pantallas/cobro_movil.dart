@@ -242,42 +242,101 @@ extension _ProcesarMovil on _EstadoCaja {
                         const Color(0xFFF0A030),
                         'Pedido',
                         'Con fecha de hoy',
-                        null,
+                        'pedido',
                       ),
                       ficha(
                         Icons.inventory_2_outlined,
                         const Color(0xFF6B7280),
                         'A Cajas',
                         'Punto de venta',
-                        null,
+                        doc.tienePermiso('123') ? 'cajas' : null,
+                        tip: 'Sin permiso para enviar a cajas (123)',
                       ),
                       ficha(
                         Icons.mail_outline,
                         const Color(0xFF3B9BE0),
                         'Correo',
                         'Email al cliente',
-                        null,
+                        'correo',
                       ),
                       ficha(
                         Icons.chat_outlined,
                         const Color(0xFF3B8B7A),
                         'WhatsApp',
                         'Directo con PDF',
-                        null,
+                        'whatsapp',
                       ),
                       ficha(
                         Icons.share_outlined,
                         const Color(0xFF5CC86A),
                         'Compartir',
                         'WhatsApp/Telegram',
-                        null,
+                        'compartir',
                       ),
                       ficha(
                         Icons.local_drink_outlined,
                         const Color(0xFF3B8B5A),
                         'Consumo de Personal',
                         'A la cuenta del empleado',
-                        null,
+                        doc.tienePermiso('159') ? 'consumo' : null,
+                        tip: 'Sin permiso para enviar a Consumo de Personal (159)',
+                      ),
+                      ficha(
+                        Icons.apartment_outlined,
+                        const Color(0xFF6E6390),
+                        'Cargar a convenio',
+                        'Lo paga la empresa',
+                        doc.tienePermiso('893') ? 'convenio' : null,
+                        tip: 'Sin permiso para cargar a convenio (893)',
+                      ),
+                    ]),
+                    seccion(Icons.print_outlined, 'IMPRIMIR', [
+                      ficha(
+                        Icons.print_outlined,
+                        const Color(0xFF475569),
+                        'POS',
+                        'Impresora de la estación',
+                        'pos',
+                      ),
+                      ficha(
+                        Icons.desktop_windows_outlined,
+                        const Color(0xFF0284C7),
+                        'Pantalla',
+                        'Vista completa',
+                        'pantalla',
+                      ),
+                      ficha(
+                        Icons.receipt_long_outlined,
+                        const Color(0xFF7C3AED),
+                        'Ticket',
+                        'Vista tiquete',
+                        'ticket',
+                      ),
+                      ficha(
+                        Icons.picture_as_pdf_outlined,
+                        const Color(0xFFDC2626),
+                        'PDF',
+                        'Descargar',
+                        'pdf',
+                      ),
+                    ]),
+                    seccion(Icons.more_horiz, 'OTROS', [
+                      ficha(
+                        Icons.save_outlined,
+                        const Color(0xFFF59E0B),
+                        'Guardar',
+                        'Continuar después',
+                        doc.tienePermiso('104') ? 'guardar' : null,
+                        tip: 'Sin permiso para guardar (104)',
+                      ),
+                      ficha(
+                        Icons.archive_outlined,
+                        const Color(0xFF6B7280),
+                        'Histórico',
+                        'Archivar',
+                        _fmPuedeArchivar ? 'historico' : null,
+                        tip:
+                            'Empresa no tiene habilitado archivar cotizaciones',
                       ),
                     ]),
                   ],
@@ -299,6 +358,32 @@ extension _ProcesarMovil on _EstadoCaja {
         await _cobrar('06', directo: true);
       case 'credito':
         await _cobrar('01', credito: true);
+      case 'pedido':
+        await _fmEnviarPedido();
+      case 'cajas':
+        await _fmEnviarCajas();
+      case 'correo':
+        await _fmEnviarCorreo();
+      case 'whatsapp':
+        await _fmEnviarWhatsApp();
+      case 'compartir':
+        await _fmEnviarCompartir();
+      case 'consumo':
+        await _fmEnviarConsumo();
+      case 'convenio':
+        await _fmEnviarConvenio();
+      case 'pos':
+        await _fmImprimirPos();
+      case 'pantalla':
+        await _fmVerPantalla();
+      case 'ticket':
+        await _fmVerTicket();
+      case 'pdf':
+        await _fmDescargarPdf();
+      case 'guardar':
+        await _guardarProforma(cotizacion: true);
+      case 'historico':
+        await _fmArchivar();
     }
   }
 
@@ -436,6 +521,50 @@ class _EstadoCobroMovil extends State<_CobroMovil> {
   bool revisando = false;
   Map<String, dynamic>? servidor;
   String autorizo = ''; // el supervisor que autorizó el crédito (314)
+  late final dias = TextEditingController(text: '${widget.info.dias}');
+  // Adelanto / abono de una vez (VP-001 de la web): recibo CxC sobre la factura apenas el servidor la crea.
+  final adMonto = TextEditingController();
+  final adComprobante = TextEditingController();
+  final adDetalle = TextEditingController();
+  String adCuenta = '';
+
+  @override
+  void dispose() {
+    for (final c in [monto, copias, dias, adMonto, adComprobante, adDetalle]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  int get _dias =>
+      (int.tryParse(dias.text.trim()) ?? widget.info.dias).clamp(0, 365);
+
+  /// Monto del adelanto (0 = sin adelanto), nunca más que el total.
+  double get _adelanto {
+    final v = leerMonto(adMonto.text);
+    if (v.isNaN || v <= 0) return 0;
+    return r2(v > widget.total ? widget.total : v);
+  }
+
+  /// Lo que le falta al adelanto para poder confirmar ('' = nada, o no hay adelanto).
+  String get _faltaAdelanto {
+    if (_adelanto <= 0) return '';
+    if (adCuenta.isEmpty) return 'Seleccione el medio de pago del adelanto';
+    if (adComprobante.text.trim().isEmpty) {
+      return 'Comprobante del adelanto requerido';
+    }
+    if (adDetalle.text.trim().isEmpty) return 'Detalle del adelanto requerido';
+    return '';
+  }
+
+  /// Las cuentas donde puede entrar el adelanto (la web: medios con cuenta contable, sin el 00).
+  List<_BotonMedio> get _cuentasAdelanto => [
+    for (final b in botones)
+      if (b.cuenta.isNotEmpty &&
+          b.medio.codigo != '00' &&
+          b.medio.codigo != '99')
+        b,
+  ];
 
   @override
   void initState() {
@@ -525,7 +654,7 @@ class _EstadoCobroMovil extends State<_CobroMovil> {
     if (s != null && s['puede'] == false && autorizo.isEmpty) {
       return '${s['motivo'] ?? 'No se puede vender a crédito.'}';
     }
-    return '';
+    return _faltaAdelanto;
   }
 
   void _confirmar({bool imprimir = true}) {
@@ -545,9 +674,17 @@ class _EstadoCobroMovil extends State<_CobroMovil> {
           const [],
           0,
           tipoPago: 'credito',
-          diasCredito: widget.info.dias,
+          diasCredito: _dias,
           imprimir: imprimir,
           copias: cop,
+          adelanto: _adelanto > 0
+              ? {
+                  'monto': _adelanto,
+                  'cuenta': adCuenta,
+                  'comprobante': adComprobante.text.trim(),
+                  'detalle': adDetalle.text.trim(),
+                }
+              : null,
         ),
       );
       return;
@@ -577,6 +714,13 @@ class _EstadoCobroMovil extends State<_CobroMovil> {
         motivo:
             '${servidor?['motivo'] ?? 'El cliente no tiene crédito disponible.'} Un supervisor con el permiso 314 puede autorizar esta venta a crédito.',
       ),
+      // MSE-009: lo que lee en el WhatsApp quien autoriza (como la web: motivo — cliente — crédito por).
+      detalle: [
+        '${servidor?['motivo'] ?? 'Sin crédito disponible'}',
+        if ('${widget.cliente['nombre'] ?? ''}'.trim().isNotEmpty)
+          'cliente ${'${widget.cliente['nombre']}'.trim()}',
+        'crédito por CRC ${fmt(widget.total)}',
+      ].join(' — '),
     );
     if (r is Cajero && mounted) setState(() => autorizo = r.nombre);
   }
@@ -1064,7 +1208,7 @@ class _EstadoCobroMovil extends State<_CobroMovil> {
     );
     const azul = Color(0xFFF4F8FD), tAzul = _Fm.navy1;
     final vencido = n('vencido'), saldo = n('saldo');
-    final f = DateTime.now().add(Duration(days: widget.info.dias));
+    final f = DateTime.now().add(Duration(days: _dias));
     final venc =
         '${f.day.toString().padLeft(2, '0')}/${f.month.toString().padLeft(2, '0')}/${f.year}';
     final bloqueo = s != null && s['puede'] == false;
@@ -1104,7 +1248,7 @@ class _EstadoCobroMovil extends State<_CobroMovil> {
                       ],
                     ),
                   ),
-                  _dato('PLAZO', '${widget.info.dias} días', tam: 17),
+                  _dato('PLAZO', '$_dias días', tam: 17),
                 ],
               ),
               if (!widget.info.permitido)
@@ -1205,10 +1349,38 @@ class _EstadoCobroMovil extends State<_CobroMovil> {
                 child: Row(
                   children: [
                     Expanded(
-                      child: _dato(
-                        'DÍAS CRÉDITO',
-                        '${widget.info.dias}',
-                        tam: 17,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'DÍAS CRÉDITO',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 0.8,
+                              color: _Fm.suave,
+                            ),
+                          ),
+                          SizedBox(
+                            width: 90,
+                            child: TextField(
+                              key: const Key('fm-cred-dias'),
+                              controller: dias,
+                              keyboardType: TextInputType.number,
+                              inputFormatters: [
+                                FilteringTextInputFormatter.digitsOnly,
+                                LengthLimitingTextInputFormatter(3),
+                              ],
+                              style: const TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w800,
+                                color: _Fm.navy1,
+                              ),
+                              decoration: const InputDecoration(isDense: true),
+                              onChanged: (_) => setState(() {}),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                     Expanded(child: _dato('FECHA VENCE', venc, tam: 17)),
@@ -1218,7 +1390,144 @@ class _EstadoCobroMovil extends State<_CobroMovil> {
             ],
           ),
         ),
+        _adelantoTarjeta(),
       ],
+    );
+  }
+
+  // ── Adelanto / Abono (opcional), como la web ──
+  Widget _adelantoTarjeta() {
+    final cuentas = _cuentasAdelanto;
+    final a = _adelanto;
+    final hay = a > 0;
+    InputDecoration deco(String t, {String? hint}) =>
+        InputDecoration(labelText: t, hintText: hint, isDense: true);
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: _Fm.borde),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: const BoxDecoration(
+              color: Color(0xFFE6EEF8),
+              borderRadius: BorderRadius.vertical(top: Radius.circular(12)),
+            ),
+            child: const Row(
+              children: [
+                Icon(Icons.savings_outlined, color: _Fm.navy1),
+                SizedBox(width: 8),
+                Text(
+                  'ADELANTO / ABONO (OPCIONAL)',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 1,
+                    color: _Fm.navy1,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        key: const Key('fm-adelanto-monto'),
+                        controller: adMonto,
+                        textAlign: TextAlign.right,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        decoration: deco('Monto adelanto', hint: '0.00'),
+                        onChanged: (_) => setState(() {}),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: DropdownButtonFormField<String>(
+                        key: const Key('fm-adelanto-medio'),
+                        initialValue: adCuenta.isEmpty ? null : adCuenta,
+                        isExpanded: true,
+                        decoration: deco('Medio de pago'),
+                        items: [
+                          for (final b in cuentas)
+                            DropdownMenuItem(
+                              value: b.cuenta,
+                              child: Text(
+                                '${b.cuenta} - ${b.etiqueta}',
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                        ],
+                        onChanged: (v) => setState(() => adCuenta = v ?? ''),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        key: const Key('fm-adelanto-comprobante'),
+                        controller: adComprobante,
+                        maxLength: 30,
+                        decoration: deco(
+                          'Comprobante',
+                          hint: 'Requerido si hay adelanto',
+                        ).copyWith(counterText: ''),
+                        onChanged: (_) => setState(() {}),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: TextField(
+                        key: const Key('fm-adelanto-detalle'),
+                        controller: adDetalle,
+                        maxLength: 255,
+                        enabled: hay, // #3990: sin monto se confundía con el detalle de la factura
+                        decoration: deco(
+                          'Detalle del adelanto',
+                          hint: 'Solo si hay adelanto',
+                        ).copyWith(counterText: ''),
+                        onChanged: (_) => setState(() {}),
+                      ),
+                    ),
+                  ],
+                ),
+                if (_faltaAdelanto.isNotEmpty)
+                  _alerta(_faltaAdelanto, color: Marca.ambar),
+                if (hay)
+                  Container(
+                    margin: const EdgeInsets.only(top: 10),
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFEAF7EE),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      'Adelanto: CRC${fmt(a)} · Saldo a crédito: CRC${fmt(r2(widget.total - a))}',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        color: Marca.verdeOscuro,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 

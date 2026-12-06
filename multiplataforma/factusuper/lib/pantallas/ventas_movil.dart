@@ -8,6 +8,10 @@
 //    lista con su estado pero no suma.
 // 🔑 Lo cobrado en ESTE equipo que todavía no llegó al servidor no está en la cuenta: se avisa, y «Este equipo» abre la
 //    lista de siempre (la cola, con «Enviar ahora» y reimprimir).
+// 🔑 REPORTES «Detalle x Factura» y «Detalle x Artículo» (los dos botones de la web, FmVentas.imprimirReporte): el texto
+//    lo arma el servidor (ventas_reporte.php = apis/factumovil/ventas_reporte_armar_texto.php) con el período y Mías/Todas
+//    de la pantalla, al ancho de la impresora de COMPROBANTES de la estación. Se ve en pantalla y desde ahí se imprime
+//    (FactuPOS Print) o se comparte (WhatsApp lo muestra en letra de máquina, con ```).
 part of 'caja.dart';
 
 class _VentasMovil extends StatefulWidget {
@@ -16,6 +20,10 @@ class _VentasMovil extends StatefulWidget {
   final int pendientes;
   final Future<void> Function() alEsteEquipo;
   final Future<void> Function(Map<String, dynamic>) alAbrirLocal;
+
+  /// Para los reportes: la empresa (cola de FactuPOS Print) y la impresora de comprobantes de la estación.
+  final String empresa;
+  final Map comprobante;
   const _VentasMovil({
     required this.llave,
     required this.cajero,
@@ -23,6 +31,8 @@ class _VentasMovil extends StatefulWidget {
     required this.pendientes,
     required this.alEsteEquipo,
     required this.alAbrirLocal,
+    this.empresa = '',
+    this.comprobante = const {},
   });
 
   @override
@@ -236,6 +246,8 @@ class _EstadoVentasMovil extends State<_VentasMovil> {
             _tarjetaTotal(),
             const SizedBox(height: 8),
             _botonEsteEquipo(),
+            const SizedBox(height: 8),
+            _botonesReporte(),
             const SizedBox(height: 10),
             ..._lista(),
           ],
@@ -418,6 +430,191 @@ class _EstadoVentasMovil extends State<_VentasMovil> {
                 ),
               ),
             ),
+        ],
+      ),
+    );
+  }
+
+  // ── Reportes (Detalle x Factura / x Artículo) ──
+  bool _armando = false;
+
+  int get _anchoComp {
+    final a = int.tryParse(_t(widget.comprobante['ancho'])) ?? 0;
+    return a > 0 ? a : 32;
+  }
+
+  Widget _botonesReporte() {
+    Widget b(String modo, IconData ico, String t) => Expanded(
+      child: Material(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(8),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: _armando ? null : () => _reporte(modo, t),
+          child: Container(
+            height: 42,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            decoration: BoxDecoration(
+              border: Border.all(color: const Color(0xFFCBD5E1)),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(ico, size: 18, color: _Fm.navy1),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    t,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 13,
+                      color: _Fm.navy1,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    return Row(
+      children: [
+        b('documentos', Icons.receipt_long, 'Detalle x Factura'),
+        const SizedBox(width: 8),
+        b('articulos', Icons.inventory_2_outlined, 'Detalle x Artículo'),
+      ],
+    );
+  }
+
+  void _msj(String t, {bool error = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(t),
+          backgroundColor: error ? const Color(0xFF991B1B) : null,
+        ),
+      );
+  }
+
+  Future<void> _reporte(String modo, String titulo) async {
+    final (d, h) = _rango;
+    setState(() => _armando = true);
+    Map<String, dynamic> j;
+    try {
+      final con = _con ??= Conexion(llave: widget.llave, cajero: widget.cajero);
+      j = await con.post('/apis/shared/venta/factusuper/ventas_reporte.php', {
+        'modo': modo,
+        'desde': _ymd(d),
+        'hasta': _ymd(h),
+        'ver': _todas ? 'todas' : 'mias',
+        'ancho': _anchoComp,
+      }, espera: const Duration(seconds: 30));
+    } catch (_) {
+      if (mounted) setState(() => _armando = false);
+      _msj('Sin conexión: el reporte se arma en el servidor.', error: true);
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _armando = false);
+    final texto = _t(j['texto']).isEmpty ? '' : '${j['texto']}';
+    if (j['success'] != true || texto.isEmpty) {
+      final e = _t(j['error']);
+      _msj(e.isEmpty ? 'No se pudo armar el reporte' : e, error: true);
+      return;
+    }
+    await _verReporte(titulo, texto);
+  }
+
+  /// Imprime el reporte (con sus códigos ESC/POS) en la impresora de comprobantes. → error ('' = salió)
+  Future<String> _imprimirReporte(String texto) async {
+    // Rutas 2/3/4: por FactuPOS Print del equipo (#3957).
+    final imp = _t(widget.comprobante['impresora']);
+    if (imp.isEmpty) return 'La estación no tiene impresora de comprobantes';
+    return alPuerto(
+      imp,
+      widget.empresa,
+      texto,
+      'rep-${DateTime.now().millisecondsSinceEpoch}',
+    );
+  }
+
+  Future<void> _verReporte(String titulo, String texto) async {
+    final limpio = _fmSinEscPos(texto)
+        .split('\n')
+        .map((l) => l.trimRight())
+        .join('\n');
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        titlePadding: EdgeInsets.zero,
+        title: Container(
+          padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+          decoration: const BoxDecoration(
+            color: _Fm.navy1,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+          ),
+          child: Row(
+            children: [
+              const Icon(Icons.summarize, color: Colors.white),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  titulo,
+                  style: const TextStyle(color: Colors.white),
+                ),
+              ),
+              IconButton(
+                onPressed: () => Navigator.pop(ctx),
+                icon: const Icon(Icons.close, color: Colors.white),
+              ),
+            ],
+          ),
+        ),
+        content: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: SingleChildScrollView(
+            child: SelectableText(
+              limpio,
+              style: const TextStyle(
+                fontFamily: 'monospace',
+                fontFamilyFallback: [
+                  'Consolas',
+                  'Courier New',
+                  'DejaVu Sans Mono',
+                  'Roboto Mono',
+                ],
+                fontSize: 11,
+                color: Color(0xFF0F2438),
+              ),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton.icon(
+            onPressed: () => SharePlus.instance.share(
+              ShareParams(text: '```\n$limpio\n```', subject: titulo),
+            ),
+            icon: const Icon(Icons.share),
+            label: const Text('Compartir'),
+          ),
+          FilledButton.icon(
+            onPressed: () async {
+              final e = await _imprimirReporte(texto);
+              _msj(
+                e.isEmpty
+                    ? 'Reporte enviado a la impresora'
+                    : 'No se pudo imprimir: $e',
+                error: e.isNotEmpty,
+              );
+            },
+            icon: const Icon(Icons.print),
+            label: const Text('Imprimir'),
+          ),
         ],
       ),
     );

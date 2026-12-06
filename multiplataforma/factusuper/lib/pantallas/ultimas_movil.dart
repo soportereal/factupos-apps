@@ -85,8 +85,7 @@ class _EstadoUltimasMovil extends State<_UltimasMovil> {
       if (!mounted) return;
       setState(() {
         _cargando = false;
-        _error =
-            'Sin conexión: las últimas compras se consultan en el servidor. La venta sigue igual.';
+        _error = 'Sin conexión: las últimas compras se consultan en el servidor. La venta sigue igual.';
       });
     }
   }
@@ -124,7 +123,9 @@ class _EstadoUltimasMovil extends State<_UltimasMovil> {
     setState(() {
       if (ok) {
         _agregoAlgo = true;
-        _arts.remove(a); // ya quedó en la venta → sale de la lista (como la web)
+        _arts.remove(
+          a,
+        ); // ya quedó en la venta → sale de la lista (como la web)
         _cant.remove(cod);
       }
     });
@@ -482,8 +483,7 @@ class _EstadoUltimasMovil extends State<_UltimasMovil> {
                 enEquipo
                     ? agregar
                     : Tooltip(
-                        message:
-                            'No está en la copia del equipo (inactivo o sin descargar): refresque los datos',
+                        message: 'No está en la copia del equipo (inactivo o sin descargar): refresque los datos',
                         child: agregar,
                       ),
               ],
