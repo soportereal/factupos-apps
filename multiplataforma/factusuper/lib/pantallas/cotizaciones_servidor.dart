@@ -321,63 +321,90 @@ class _EstadoCotServidor extends State<_CotServidor> {
         _Fm.tinta,
       );
     }
+    final numero = _t(widget.pedidos ? p['NumeroCorto'] : '').isNotEmpty
+        ? _t(p['NumeroCorto'])
+        : _corto(p['Numero']);
+    // Dos renglones, como la web (dueño 6-dic): [código] nombre / fecha · número · estado · ítems ····· total.
     return Container(
-      margin: const EdgeInsets.only(bottom: 8),
+      margin: const EdgeInsets.only(bottom: 6),
       child: Material(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(10),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(3),
+          side: const BorderSide(color: _Fm.borde),
+        ),
         child: InkWell(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(3),
           onTap: () => _tocar(p),
-          child: Container(
-            padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: _Fm.borde),
-            ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(10, 7, 10, 7),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 4,
+                Row(
                   children: [
                     _fmEtiqueta(
-                      _t(widget.pedidos ? p['NumeroCorto'] : '').isNotEmpty
-                          ? _t(p['NumeroCorto'])
-                          : _corto(p['Numero']),
+                      generico ? 'SN' : cod,
                       const Color(0xFFE2E8F0),
-                      _Fm.tinta,
+                      _Fm.acento,
                     ),
-                    ?chip,
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        nombre.isEmpty ? 'Cliente General (SN)' : nombre,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w700,
+                          color: _Fm.tinta,
+                        ),
+                      ),
+                    ),
                   ],
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  '${generico ? '' : '$cod · '}${nombre.isEmpty ? 'Cliente General (SN)' : nombre}',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                    color: _Fm.tinta,
-                  ),
                 ),
                 const SizedBox(height: 4),
                 Row(
                   children: [
                     Expanded(
-                      child: Text(
-                        '$fecha · $items ${items == 1 ? 'ítem' : 'ítems'}',
-                        style: const TextStyle(fontSize: 12, color: _Fm.suave),
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 2,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            fecha,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: _Fm.suave,
+                            ),
+                          ),
+                          Text(
+                            numero,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                              color: _Fm.tinta,
+                            ),
+                          ),
+                          ?chip,
+                          Text(
+                            '$items ${items == 1 ? 'ítem' : 'ítems'}',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: _Fm.suave,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
+                    const SizedBox(width: 6),
                     Text(
                       '${moneda.isEmpty || moneda == 'CRC' ? '₡' : '$moneda '}${fmt(total)}',
                       style: const TextStyle(
-                        fontSize: 16,
+                        fontSize: 15,
                         fontWeight: FontWeight.w800,
-                        color: _Fm.acento,
+                        color: Color(0xFF15803D),
                       ),
                     ),
                   ],
@@ -465,7 +492,9 @@ extension _CotServidorAcciones on _EstadoCaja {
         nivel > 0 ? nivel : doc.nivelActual(),
       );
       if (doc.lineas.length > antes && _sel >= 0) {
-        doc.lineas[_sel].serie = t(l['ArticuloSerie']); // «Detalle / Serie» de la línea
+        doc.lineas[_sel].serie = t(
+          l['ArticuloSerie'],
+        ); // «Detalle / Serie» de la línea
         avisos.addAll(
           doc.repetirTrato(
             _sel,

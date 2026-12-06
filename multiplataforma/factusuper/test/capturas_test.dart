@@ -1754,7 +1754,7 @@ void main() {
     await t.pump(const Duration(seconds: 1));
     expect(pasos.last.$1, 'srv-listar');
     expect(pasos.last.$2['usuario'], '00006'); // «Mías» por defecto
-    expect(find.text('C001 · Supermercado La Esquina S.A.'), findsOneWidget);
+    expect(find.text('Supermercado La Esquina S.A.'), findsOneWidget);
     expect(find.text('Guardada'), findsOneWidget);
     await foto(t, '54-factumovil-cotizaciones-servidor');
     await t.tap(find.text('Pedidos'));
@@ -1766,7 +1766,7 @@ void main() {
     await t.tap(find.text('Servidor'));
     await t.pump();
     await t.pump(const Duration(seconds: 1));
-    await t.tap(find.text('C001 · Supermercado La Esquina S.A.'));
+    await t.tap(find.text('Supermercado La Esquina S.A.').first);
     await t.pump();
     await disco();
     if (find.byType(AlertDialog).evaluate().isNotEmpty) {
