@@ -538,7 +538,12 @@ extension _VistaMovil on _EstadoCaja {
     _fmPedirExistenciasLineas();
     return ListView.builder(
       controller: _scroll,
-      padding: const EdgeInsets.fromLTRB(8, 0, 8, 56),
+      padding: const EdgeInsets.fromLTRB(
+        8,
+        0,
+        8,
+        84,
+      ), // la última línea sube por encima de «Agregar artículo»
       itemCount: doc.lineas.length,
       itemBuilder: (_, i) => _fmLinea(i, doc.lineas[i]),
     );
@@ -582,18 +587,18 @@ extension _VistaMovil on _EstadoCaja {
           );
   }
 
+  // [ancho] es el MÍNIMO: con la letra grande del teléfono el chip crece en vez de cortar el texto («d0%» salía «d0»).
   Widget _fmChip(String t, Color fondo, Color tinta, double ancho) => Container(
-    width: ancho,
-    margin: const EdgeInsets.only(right: 3),
+    constraints: BoxConstraints(minWidth: ancho),
     padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 1),
     decoration: BoxDecoration(
       color: fondo,
       borderRadius: BorderRadius.circular(4),
     ),
-    alignment: Alignment.center,
     child: Text(
       t,
       maxLines: 1,
+      textAlign: TextAlign.center,
       overflow: TextOverflow.clip,
       style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: tinta),
     ),
@@ -768,62 +773,62 @@ extension _VistaMovil on _EstadoCaja {
                 Expanded(
                   child: InkWell(
                     onTap: () => _editar(i),
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      physics: const NeverScrollableScrollPhysics(),
-                      child: Row(
-                        children: [
-                          if (_fmVerPref('descuento'))
-                            _fmChip(
-                              'd${fmt(l.descuento, 0)}%',
-                              l.descuento > 0
-                                  ? const Color(0xFFFEF3C7)
-                                  : const Color(0xFFF1F5F9),
-                              l.descuento > 0
-                                  ? const Color(0xFFB45309)
-                                  : const Color(0xFF64748B),
-                              34,
-                            ),
-                          if (_fmVerPref('precio'))
-                            _fmChip(
-                              'P${l.nivel}',
-                              const Color(0xFFCCFBF1),
-                              const Color(0xFF0D9488),
-                              26,
-                            ),
-                          if (_fmVerPref('bodega'))
-                            _fmChip(
-                              'B${doc.bodegaDe(l)}',
-                              bodegaPropia
-                                  ? const Color(0xFFFEF3C7)
-                                  : const Color(0xFFDBEAFE),
-                              bodegaPropia
-                                  ? const Color(0xFFB45309)
-                                  : const Color(0xFF2563EB),
-                              30,
-                            ),
-                          if (_fmVerPref('iva'))
-                            _fmChip(
-                              'i${fmt(l.tarifa, 0)}%',
-                              Colors.transparent,
-                              _Fm.tinta,
-                              36,
-                            ),
-                          if (verUtil)
-                            _fmChip(
-                              util(),
-                              util().contains('-')
-                                  ? const Color(0xFFFEE2E2)
-                                  : const Color(0xFFEDE9FE),
-                              util().contains('-')
-                                  ? const Color(0xFFDC2626)
-                                  : const Color(0xFF7C3AED),
-                              48,
-                            ),
-                          ?_fmChipExistencia(l),
-                          ?_fmChipLote(l),
-                        ],
-                      ),
+                    // Wrap: si no caben (letra grande, utilidad, lote), bajan a otro renglón en vez de quedar
+                    // tapados por el − (fotos del dueño 6-dic: «u39.8%» cortado).
+                    child: Wrap(
+                      spacing: 3,
+                      runSpacing: 3,
+                      children: [
+                        if (_fmVerPref('descuento'))
+                          _fmChip(
+                            'd${fmt(l.descuento, 0)}%',
+                            l.descuento > 0
+                                ? const Color(0xFFFEF3C7)
+                                : const Color(0xFFF1F5F9),
+                            l.descuento > 0
+                                ? const Color(0xFFB45309)
+                                : const Color(0xFF64748B),
+                            34,
+                          ),
+                        if (_fmVerPref('precio'))
+                          _fmChip(
+                            'P${l.nivel}',
+                            const Color(0xFFCCFBF1),
+                            const Color(0xFF0D9488),
+                            26,
+                          ),
+                        if (_fmVerPref('bodega'))
+                          _fmChip(
+                            'B${doc.bodegaDe(l)}',
+                            bodegaPropia
+                                ? const Color(0xFFFEF3C7)
+                                : const Color(0xFFDBEAFE),
+                            bodegaPropia
+                                ? const Color(0xFFB45309)
+                                : const Color(0xFF2563EB),
+                            30,
+                          ),
+                        if (_fmVerPref('iva'))
+                          _fmChip(
+                            'i${fmt(l.tarifa, 0)}%',
+                            Colors.transparent,
+                            _Fm.tinta,
+                            36,
+                          ),
+                        if (verUtil)
+                          _fmChip(
+                            util(),
+                            util().contains('-')
+                                ? const Color(0xFFFEE2E2)
+                                : const Color(0xFFEDE9FE),
+                            util().contains('-')
+                                ? const Color(0xFFDC2626)
+                                : const Color(0xFF7C3AED),
+                            48,
+                          ),
+                        ?_fmChipExistencia(l),
+                        ?_fmChipLote(l),
+                      ],
                     ),
                   ),
                 ),

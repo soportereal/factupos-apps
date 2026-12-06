@@ -2059,7 +2059,15 @@ class _EstadoCaja extends State<PantallaCaja> {
       titleSpacing: 20,
       title: Row(
         children: [
-          Logo(tam: angosto ? 16 : 20),
+          // En el celular con letra grande los botones de la derecha dejan poco lugar: el logo se achica, no desborda.
+          Flexible(
+            flex: 0,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Logo(tam: angosto ? 16 : 20),
+            ),
+          ),
           if (!angosto) const SizedBox(width: 18),
           if (!angosto) Container(width: 1, height: 28, color: Colors.white24),
           if (!angosto) const SizedBox(width: 18),
@@ -3297,15 +3305,20 @@ class _EstadoCaja extends State<PantallaCaja> {
           children: [
             Row(
               children: [
-                TextButton.icon(
-                  onPressed: _cliente,
-                  icon: const Icon(Icons.person_outline),
-                  label: Text(
-                    '${doc.cliente['nombre']}',
-                    overflow: TextOverflow.ellipsis,
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: _cliente,
+                      icon: const Icon(Icons.person_outline),
+                      label: Text(
+                        '${doc.cliente['nombre']}',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
                   ),
                 ),
-                const Spacer(),
+                const SizedBox(width: 8),
                 Text(
                   '₡${fmt(t.total)}',
                   style: const TextStyle(

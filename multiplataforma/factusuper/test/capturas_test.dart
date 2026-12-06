@@ -255,6 +255,9 @@ void main() {
   }
 
   testWidgets('capturas', (t) async {
+    // FS_ESCALA=1.3 → letra grande del teléfono (las fotos del dueño del 6-dic venían así).
+    final escala = double.tryParse(Platform.environment['FS_ESCALA'] ?? '');
+    if (escala != null) t.platformDispatcher.textScaleFactorTestValue = escala;
     await preparar(t);
     final tmp = Directory.systemTemp.createTempSync('fs_cap');
     final almacen = Almacen(tmp);
@@ -623,9 +626,16 @@ void main() {
     await t.pump(const Duration(seconds: 1));
     // «Detalle / Serie»: se guarda con la línea y se ve bajo el nombre; después se borra (la venta queda igual)
     Future<void> detalle(String texto) async {
-      await t.tap(find.textContaining('Arroz Tío Pelón 1,8 kg').first);
+      await t.tap(find.textContaining('Arroz Tío Pelón 1,8 kg').first, warnIfMissed: false);
       await t.pump();
       await t.pump(const Duration(seconds: 1));
+      // la ventana es una lista perezosa: con letra grande el campo no está construido hasta bajar
+      await t.scrollUntilVisible(
+        find.byKey(const Key('mfm-detalle')),
+        200,
+        scrollable: find.ancestor(of: find.text('Cantidad por monto'), matching: find.byType(Scrollable)).first,
+      );
+      await t.pump();
       await t.enterText(find.byKey(const Key('mfm-detalle')), texto);
       await t.ensureVisible(find.widgetWithText(FilledButton, 'Guardar').last);
       await t.tap(find.widgetWithText(FilledButton, 'Guardar').last);

@@ -226,9 +226,12 @@ class _EstadoEditorLineaMovil extends State<_EditorLineaMovil> {
         child: hijo,
       );
 
+  // La etiqueta va DENTRO del campo (arriba), no al lado: con la letra grande del teléfono el número no cabía y se
+  // cortaba («1398.:») — fotos del dueño 6-dic.
   Widget _campo(
     TextEditingController c, {
     String? pista,
+    String? etiqueta,
     bool activo = true,
     Color color = _Fm.tinta,
   }) => TextField(
@@ -236,8 +239,15 @@ class _EstadoEditorLineaMovil extends State<_EditorLineaMovil> {
     enabled: activo,
     textAlign: TextAlign.right,
     keyboardType: const TextInputType.numberWithOptions(decimal: true),
-    style: TextStyle(fontSize: 19, fontWeight: FontWeight.w600, color: color),
-    decoration: InputDecoration(isDense: true, hintText: pista),
+    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: color),
+    decoration: InputDecoration(
+      isDense: true,
+      hintText: pista,
+      labelText: etiqueta,
+      floatingLabelBehavior: etiqueta == null
+          ? null
+          : FloatingLabelBehavior.always,
+    ),
     onChanged: (_) => _escribio(c),
     onTap: () =>
         c.selection = TextSelection(baseOffset: 0, extentOffset: c.text.length),
@@ -283,16 +293,12 @@ class _EstadoEditorLineaMovil extends State<_EditorLineaMovil> {
     Color color = _Fm.tinta,
   }) => Row(
     children: [
-      const Text('Sin IVA', style: TextStyle(color: _Fm.suave)),
-      const SizedBox(width: 6),
       Expanded(
-        child: _campo(sin, activo: activo, color: color),
+        child: _campo(sin, etiqueta: 'Sin IVA', activo: activo, color: color),
       ),
-      const SizedBox(width: 8),
-      const Text('Con IVA', style: TextStyle(color: _Fm.suave)),
-      const SizedBox(width: 6),
+      const SizedBox(width: 10),
       Expanded(
-        child: _campo(con, activo: activo, color: color),
+        child: _campo(con, etiqueta: 'Con IVA', activo: activo, color: color),
       ),
     ],
   );
@@ -418,12 +424,14 @@ class _EstadoEditorLineaMovil extends State<_EditorLineaMovil> {
           borderRadius: BorderRadius.circular(8),
           onTap: puede && tiene && !activo ? () => _nivel(n) : null,
           child: Container(
-            height: 50,
+            constraints: const BoxConstraints(minHeight: 50),
+            padding: const EdgeInsets.symmetric(vertical: 4),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(8),
               border: Border.all(color: activo ? _Fm.acento : _Fm.borde),
             ),
             child: Column(
+              mainAxisSize: MainAxisSize.min,
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Text(
@@ -630,19 +638,13 @@ class _EstadoEditorLineaMovil extends State<_EditorLineaMovil> {
                           descuenta ? '' : 'pide permiso 004',
                         ),
                         Row(
+                          crossAxisAlignment: CrossAxisAlignment.end,
                           children: [
-                            const Text('%', style: TextStyle(color: _Fm.suave)),
-                            const SizedBox(width: 4),
                             _fmEtiqueta('REAL', Marca.rojo, Colors.white),
                             const SizedBox(width: 6),
-                            Expanded(child: _campo(pct)),
-                            const SizedBox(width: 8),
-                            const Text(
-                              'Monto',
-                              style: TextStyle(color: _Fm.suave),
-                            ),
-                            const SizedBox(width: 6),
-                            Expanded(child: _campo(monto)),
+                            Expanded(child: _campo(pct, etiqueta: '%')),
+                            const SizedBox(width: 10),
+                            Expanded(child: _campo(monto, etiqueta: 'Monto')),
                           ],
                         ),
                       ],
@@ -720,31 +722,29 @@ class _EstadoEditorLineaMovil extends State<_EditorLineaMovil> {
                 children: [
                   Expanded(
                     flex: 2,
-                    child: SizedBox(
-                      height: 50,
-                      child: OutlinedButton(
-                        onPressed: () => Navigator.pop(context),
-                        child: const Text('Cancelar'),
+                    child: OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size.fromHeight(50),
                       ),
+                      onPressed: () => Navigator.pop(context),
+                      child: const Text('Cancelar'),
                     ),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
                     flex: 3,
-                    child: SizedBox(
-                      height: 50,
-                      child: FilledButton.icon(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: const Color(0xFF4CAF7A),
-                        ),
-                        onPressed: _guardar,
-                        icon: const Icon(Icons.check),
-                        label: const Text(
-                          'Guardar',
-                          style: TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w700,
-                          ),
+                    child: FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFF4CAF7A),
+                        minimumSize: const Size.fromHeight(50),
+                      ),
+                      onPressed: _guardar,
+                      icon: const Icon(Icons.check),
+                      label: const Text(
+                        'Guardar',
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
                     ),

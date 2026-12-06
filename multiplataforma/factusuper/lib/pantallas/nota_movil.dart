@@ -659,9 +659,9 @@ class _EstadoNotaMovil extends State<_NotaMovil> {
             const SizedBox(height: 10),
             Row(
               children: [
-                Expanded(child: _campo('Monto', precio)),
+                Expanded(flex: 3, child: _campo('Monto', precio)),
                 const SizedBox(width: 8),
-                _campo('Cant', cant, 70),
+                Expanded(flex: 2, child: _campo('Cant', cant)),
               ],
             ),
             const SizedBox(height: 8),
@@ -708,11 +708,12 @@ class _EstadoNotaMovil extends State<_NotaMovil> {
         children: [
           Row(
             children: [
-              Expanded(child: _campo('Precio', precio)),
+              // Anchos por proporción, no fijos: con la letra grande del teléfono «Desc» y «Cant» se cortaban (6-dic).
+              Expanded(flex: 3, child: _campo('Precio', precio)),
               const SizedBox(width: 6),
-              _campo('Desc', desc, 80),
+              Expanded(flex: 2, child: _campo('Desc', desc)),
               const SizedBox(width: 6),
-              _campo('Cant', cant, 74),
+              Expanded(flex: 2, child: _campo('Cant', cant)),
             ],
           ),
           const SizedBox(height: 8),
