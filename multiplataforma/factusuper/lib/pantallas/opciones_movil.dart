@@ -48,30 +48,41 @@ extension _OpcionesMovil on _EstadoCaja {
   }
 
   Widget _fmMostrarEnLineas(void Function(void Function()) poner) {
+    // Como fichas que se marcan (dueño 6-dic: los interruptores gastaban un renglón cada uno).
     Widget sw(String k, String t, {bool puede = true, String? tip}) => Tooltip(
       message: puede ? '' : (tip ?? ''),
-      child: SwitchListTile(
-        dense: true,
-        title: Text(t, style: const TextStyle(fontSize: 14.5)),
-        value: puede && _fmVerPref(k),
-        onChanged: puede ? (v) => poner(() => _fmVerPoner(k, v)) : null,
+      child: FilterChip(
+        key: Key('ver-$k'),
+        label: Text(t, style: const TextStyle(fontSize: 13)),
+        selected: puede && _fmVerPref(k),
+        showCheckmark: true,
+        visualDensity: VisualDensity.compact,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.all(Radius.circular(3)),
+        ),
+        onSelected: puede ? (v) => poner(() => _fmVerPoner(k, v)) : null,
       ),
     );
-    return Column(
-      children: [
-        sw('codigo', 'Código'),
-        sw('descuento', 'Descuento'),
-        sw('precio', 'Lista de precio'),
-        sw('bodega', 'Bodega'),
-        sw('iva', 'IVA'),
-        sw(
-          'utilidad',
-          'Utilidad',
-          puede: doc.tienePermiso('064'),
-          tip: 'Requiere permiso de utilidad (064)',
-        ),
-        sw('falta', 'Existencias'),
-      ],
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        children: [
+          sw('codigo', 'Código'),
+          sw('descuento', 'Descuento'),
+          sw('precio', 'Lista de precio'),
+          sw('bodega', 'Bodega'),
+          sw('iva', 'IVA'),
+          sw(
+            'utilidad',
+            'Utilidad',
+            puede: doc.tienePermiso('064'),
+            tip: 'Requiere permiso de utilidad (064)',
+          ),
+          sw('falta', 'Existencias'),
+        ],
+      ),
     );
   }
 

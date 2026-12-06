@@ -1569,6 +1569,7 @@ void main() {
     expect(find.text('Estado de cuenta enviado por correo'), findsOneWidget);
 
     // Opciones › Descuento general (MFM-DES): 3 % a todas las líneas, sin servidor.
+    var fotoOpciones = false;
     Future<void> menu(String op) async {
       t
           .state<ScaffoldMessengerState>(find.byType(ScaffoldMessenger).first)
@@ -1577,6 +1578,11 @@ void main() {
       await t.tap(find.byIcon(Icons.more_vert).first);
       await t.pump();
       await t.pump(const Duration(seconds: 1));
+      if (!fotoOpciones) {
+        fotoOpciones = true;
+        expect(find.byKey(const Key('opciones-cerrar')), findsOneWidget);
+        await foto(t, '29b-factumovil-opciones');
+      }
       await t.scrollUntilVisible(
         find.text(op),
         150,
@@ -1617,11 +1623,11 @@ void main() {
     await t.pump();
     await t.pump(const Duration(seconds: 1));
     await t.scrollUntilVisible(
-      find.text('Bodega'),
+      find.byKey(const Key('ver-bodega')),
       150,
       scrollable: find.byType(Scrollable).last,
     );
-    await t.tap(find.widgetWithText(SwitchListTile, 'Bodega'));
+    await t.tap(find.byKey(const Key('ver-bodega')));
     await t.pump();
     await foto(t, '51-factumovil-mostrar-en-lineas');
     await t.tapAt(const Offset(20, 300)); // cierra el menú
@@ -1905,8 +1911,11 @@ void main() {
     await t.scrollUntilVisible(
       find.text('Impresora'),
       200,
-      scrollable: find.byType(Scrollable).last,
+      scrollable: find
+          .descendant(of: find.byType(Drawer), matching: find.byType(Scrollable))
+          .first,
     );
+    await t.pump(const Duration(milliseconds: 300));
     await t.tap(find.text('Impresora'));
     await t.pump();
     await t.pump(const Duration(milliseconds: 400));

@@ -1741,9 +1741,53 @@ class _EstadoCaja extends State<PantallaCaja> {
     _foco();
   }
 
+  /// Opción de FactuMóvil como cuadro: ícono arriba, nombre abajo (gris si no se puede usar).
+  Widget _cuadroOpcion(IconData i, String t, VoidCallback? f) {
+    final activo = f != null;
+    return Material(
+      color: activo ? Colors.white : const Color(0xFFF3F4F6),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(3),
+        side: BorderSide(color: activo ? Marca.borde : const Color(0xFFE5E7EB)),
+      ),
+      child: InkWell(
+        onTap: f,
+        borderRadius: BorderRadius.circular(3),
+        child: Padding(
+          padding: const EdgeInsets.all(4),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(i, size: 26, color: activo ? Marca.azul : Colors.black26),
+              const SizedBox(height: 4),
+              Flexible(
+                child: Text(
+                  t,
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    height: 1.1,
+                    fontWeight: FontWeight.w600,
+                    color: activo ? Marca.tinta : Colors.black38,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _opciones() {
-    Widget grupo(String t) => Padding(
-      padding: const EdgeInsets.fromLTRB(20, 18, 20, 6),
+    // FactuMóvil (dueño 6-dic): la lista gastaba mucho espacio y no tenía Cerrar → cuadros de 3 por fila + Cerrar.
+    final movil = sabor.esMovil;
+    Widget grupoMovil(String t) => Padding(
+      padding: movil
+          ? const EdgeInsets.fromLTRB(12, 10, 12, 4)
+          : const EdgeInsets.fromLTRB(20, 18, 20, 6),
       child: Text(
         t.toUpperCase(),
         style: const TextStyle(
@@ -1754,37 +1798,63 @@ class _EstadoCaja extends State<PantallaCaja> {
         ),
       ),
     );
+    // En el celular cada grupo es una cuadrícula; en escritorio sigue la lista.
+    List<Widget> seccion(String titulo, List<Widget> items) => movil
+        ? [
+            grupoMovil(titulo),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: GridView.count(
+                crossAxisCount: 3,
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                mainAxisSpacing: 6,
+                crossAxisSpacing: 6,
+                childAspectRatio: 1.15,
+                children: items,
+              ),
+            ),
+          ]
+        : [grupoMovil(titulo), ...items];
     Widget accion(
       IconData i,
       String t,
       VoidCallback? f, {
       String atajo = '',
       String ayuda = '',
-    }) => Tooltip(
-      message: ayuda,
-      waitDuration: const Duration(milliseconds: 600),
-      child: ListTile(
-        dense: true,
-        enabled: f != null,
-        leading: Icon(i, color: f == null ? null : Marca.azul),
-        title: Text(t, style: const TextStyle(fontSize: 14.5)),
-        trailing: atajo.isEmpty
-            ? null
-            : Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                decoration: BoxDecoration(
-                  color: Marca.fondo,
-                  borderRadius: BorderRadius.circular(5),
-                  border: Border.all(color: Marca.borde),
-                ),
-                child: Text(
-                  atajo,
-                  style: const TextStyle(fontSize: 11, color: Marca.tintaSuave),
-                ),
-              ),
-        onTap: f,
-      ),
-    );
+    }) => movil
+        ? _cuadroOpcion(i, t, f)
+        : Tooltip(
+            message: ayuda,
+            waitDuration: const Duration(milliseconds: 600),
+            child: ListTile(
+              dense: true,
+              enabled: f != null,
+              leading: Icon(i, color: f == null ? null : Marca.azul),
+              title: Text(t, style: const TextStyle(fontSize: 14.5)),
+              trailing: atajo.isEmpty
+                  ? null
+                  : Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Marca.fondo,
+                        borderRadius: BorderRadius.circular(5),
+                        border: Border.all(color: Marca.borde),
+                      ),
+                      child: Text(
+                        atajo,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: Marca.tintaSuave,
+                        ),
+                      ),
+                    ),
+              onTap: f,
+            ),
+          );
     void y(FutureOr<void> Function() f) {
       _cerrarOpciones();
       f();
@@ -1797,153 +1867,169 @@ class _EstadoCaja extends State<PantallaCaja> {
           padding: const EdgeInsets.only(bottom: 20),
           children: [
             Container(
-              padding: const EdgeInsets.fromLTRB(20, 22, 20, 18),
+              padding: movil
+                  ? const EdgeInsets.fromLTRB(14, 4, 4, 4)
+                  : const EdgeInsets.fromLTRB(20, 10, 8, 10),
               color: Marca.azul,
-              child: const Row(
+              child: Row(
                 children: [
-                  Icon(Icons.apps_rounded, color: Colors.white),
-                  SizedBox(width: 12),
-                  Text(
-                    'Opciones',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 18,
-                      fontWeight: FontWeight.w700,
+                  const Icon(Icons.apps_rounded, color: Colors.white),
+                  const SizedBox(width: 12),
+                  const Expanded(
+                    child: Text(
+                      'Opciones',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
+                  ),
+                  IconButton(
+                    key: const Key('opciones-cerrar'),
+                    tooltip: 'Cerrar',
+                    onPressed: _cerrarOpciones,
+                    icon: const Icon(Icons.close, color: Colors.white),
                   ),
                 ],
               ),
             ),
-            grupo('Documento'),
-            accion(
-              Icons.star_outline_rounded,
-              'Favoritos',
-              _verFavoritos,
-              ayuda: 'Los más vendidos y los que usted agrega',
-            ),
-            accion(
-              Icons.folder_open_outlined,
-              'Abrir proforma',
-              _verProformas,
-              ayuda: 'Ventas guardadas en ESTE equipo',
-            ),
-            accion(
-              Icons.save_outlined,
-              'Guardar en espera',
-              doc.lineas.isEmpty ? null : () => y(_guardarProforma),
-              ayuda: 'Guardar esta venta en el equipo y atender a otro cliente',
-            ),
-            accion(
-              Icons.print_outlined,
-              'Reimprimir',
-              () {
-                _cerrarOpciones();
-                _verVentas();
-              },
-              ayuda: 'Las ventas de esta caja: reimprimir una factura (permiso 142)',
-            ),
-            accion(
-              Icons.search,
-              'Consultar artículo',
-              () => y(_consulta),
-              atajo: 'F6',
-            ),
-            grupo('Precio'),
-            if (sabor.esMovil) ...[
+            ...seccion('Documento', [
               accion(
-                Icons.percent,
-                'Descuento general',
-                doc.lineas.isEmpty || !doc.tienePermiso('004')
+                Icons.star_outline_rounded,
+                'Favoritos',
+                _verFavoritos,
+                ayuda: 'Los más vendidos y los que usted agrega',
+              ),
+              accion(
+                Icons.folder_open_outlined,
+                'Abrir proforma',
+                _verProformas,
+                ayuda: 'Ventas guardadas en ESTE equipo',
+              ),
+              accion(
+                Icons.save_outlined,
+                'Guardar en espera',
+                doc.lineas.isEmpty ? null : () => y(_guardarProforma),
+                ayuda:
+                    'Guardar esta venta en el equipo y atender a otro cliente',
+              ),
+              accion(
+                Icons.print_outlined,
+                'Reimprimir',
+                () {
+                  _cerrarOpciones();
+                  _verVentas();
+                },
+                ayuda: 'Las ventas de esta caja: reimprimir una factura (permiso 142)',
+              ),
+              accion(
+                Icons.search,
+                'Consultar artículo',
+                () => y(_consulta),
+                atajo: 'F6',
+              ),
+            ]),
+            ...seccion('Precio', [
+              if (sabor.esMovil) ...[
+                accion(
+                  Icons.percent,
+                  'Descuento general',
+                  doc.lineas.isEmpty || !doc.tienePermiso('004')
+                      ? null
+                      : () => y(_fmDescuentoGeneral),
+                  ayuda: doc.tienePermiso('004')
+                      ? 'Un % a todas las líneas (o a las que elija)'
+                      : 'Sin permiso para aplicar descuentos (004)',
+                ),
+                accion(
+                  Icons.sell_outlined,
+                  'Tipo de precio',
+                  doc.lineas.isEmpty || !doc.tienePermiso('034')
+                      ? null
+                      : () => y(_fmTipoPrecio),
+                  ayuda: doc.tienePermiso('034')
+                      ? 'P1…P${widget.datos.nivelesPrecio.isEmpty ? 1 : widget.datos.nivelesPrecio.last} a todas las líneas'
+                      : 'Sin permiso para cambiar tipo de precio (034)',
+                ),
+              ] else
+                accion(
+                  Icons.percent,
+                  'Descuento',
+                  doc.lineas.isEmpty ? null : () => y(_accionDescuento),
+                  atajo: 'F5',
+                ),
+              accion(
+                Icons.description_outlined,
+                'Cotización',
+                doc.lineas.isEmpty
                     ? null
-                    : () => y(_fmDescuentoGeneral),
-                ayuda: doc.tienePermiso('004')
-                    ? 'Un % a todas las líneas (o a las que elija)'
-                    : 'Sin permiso para aplicar descuentos (004)',
+                    : () => y(() => _guardarProforma(cotizacion: true)),
+                ayuda: 'Guardar como cotización en este equipo e imprimirla para el cliente',
               ),
               accion(
-                Icons.sell_outlined,
-                'Tipo de precio',
-                doc.lineas.isEmpty || !doc.tienePermiso('034')
-                    ? null
-                    : () => y(_fmTipoPrecio),
-                ayuda: doc.tienePermiso('034')
-                    ? 'P1…P${widget.datos.nivelesPrecio.isEmpty ? 1 : widget.datos.nivelesPrecio.last} a todas las líneas'
-                    : 'Sin permiso para cambiar tipo de precio (034)',
+                Icons.verified_user_outlined,
+                'Exoneración',
+                doc.lineas.isEmpty ? null : _exoneracion,
+                ayuda: 'Exonerar las líneas marcadas (igual que FactuDesk)',
               ),
-            ] else
               accion(
-                Icons.percent,
-                'Descuento',
-                doc.lineas.isEmpty ? null : () => y(_accionDescuento),
-                atajo: 'F5',
+                Icons.stars_outlined,
+                'Usar puntos',
+                doc.lineas.isEmpty ? null : () => y(_usarPuntos),
+                ayuda: 'Los puntos del cliente como descuento (MFM-PTS) — necesita internet',
               ),
-            accion(
-              Icons.description_outlined,
-              'Cotización',
-              doc.lineas.isEmpty
-                  ? null
-                  : () => y(() => _guardarProforma(cotizacion: true)),
-              ayuda: 'Guardar como cotización en este equipo e imprimirla para el cliente',
-            ),
-            accion(
-              Icons.verified_user_outlined,
-              'Exoneración',
-              doc.lineas.isEmpty ? null : _exoneracion,
-              ayuda: 'Exonerar las líneas marcadas (igual que FactuDesk)',
-            ),
-            accion(
-              Icons.stars_outlined,
-              'Usar puntos',
-              doc.lineas.isEmpty ? null : () => y(_usarPuntos),
-              ayuda: 'Los puntos del cliente como descuento (MFM-PTS) — necesita internet',
-            ),
+            ]),
             if (sabor.esMovil) ...[
-              grupo('Mostrar en líneas'),
+              grupoMovil('Mostrar en líneas'),
               StatefulBuilder(builder: (_, poner) => _fmMostrarEnLineas(poner)),
             ],
-            grupo('Caja'),
-            accion(
-              Icons.inbox_outlined,
-              'Abrir cajón',
-              () => y(_cajon),
-              atajo: 'F9',
-              ayuda: 'Permiso 141 o clave de supervisor — también sin internet',
-            ),
-            accion(
-              Icons.print_outlined,
-              'Impresora',
-              _impresoraEquipo,
-              ayuda: 'FactuPOS Print de este equipo: estado, prueba e impresora Bluetooth',
-            ),
-            accion(
-              Icons.calculate_outlined,
-              'Cierre de caja',
-              _cierre,
-              ayuda: 'Contar la caja y contabilizar el cierre (MU-001). Contabilizar pide la cola vacía.',
-            ),
-            accion(
-              Icons.move_to_inbox_outlined,
-              'Ingreso de fondo',
-              () => _fondo('FCA'),
-              ayuda: 'Ingreso de fondo de caja (FCA) — en tiempo real, necesita internet',
-            ),
-            accion(
-              Icons.outbox_outlined,
-              'Retiro de fondo',
-              () => _fondo('SCA'),
-              ayuda: 'Retiro de fondo de caja (SCA) — en tiempo real, necesita internet',
-            ),
-            grupo('Envíos'),
-            accion(Icons.receipt_long_outlined, 'Ventas de esta caja', () {
-              _cerrarOpciones();
-              _verVentas();
-            }),
-            accion(
-              Icons.history,
-              'Cola de procesos',
-              _verRegistro,
-              ayuda: 'Todo lo que esta caja todavía no envió al servidor (facturas, clientes, cajón), en orden, y lo enviado en la semana',
-            ),
+            ...seccion('Caja', [
+              accion(
+                Icons.inbox_outlined,
+                'Abrir cajón',
+                () => y(_cajon),
+                atajo: 'F9',
+                ayuda:
+                    'Permiso 141 o clave de supervisor — también sin internet',
+              ),
+              accion(
+                Icons.print_outlined,
+                'Impresora',
+                _impresoraEquipo,
+                ayuda: 'FactuPOS Print de este equipo: estado, prueba e impresora Bluetooth',
+              ),
+              accion(
+                Icons.calculate_outlined,
+                'Cierre de caja',
+                _cierre,
+                ayuda: 'Contar la caja y contabilizar el cierre (MU-001). Contabilizar pide la cola vacía.',
+              ),
+              accion(
+                Icons.move_to_inbox_outlined,
+                'Ingreso de fondo',
+                () => _fondo('FCA'),
+                ayuda: 'Ingreso de fondo de caja (FCA) — en tiempo real, necesita internet',
+              ),
+              accion(
+                Icons.outbox_outlined,
+                'Retiro de fondo',
+                () => _fondo('SCA'),
+                ayuda: 'Retiro de fondo de caja (SCA) — en tiempo real, necesita internet',
+              ),
+            ]),
+            ...seccion('Envíos', [
+              accion(Icons.receipt_long_outlined, 'Ventas de esta caja', () {
+                _cerrarOpciones();
+                _verVentas();
+              }),
+              accion(
+                Icons.history,
+                'Cola de procesos',
+                _verRegistro,
+                ayuda: 'Todo lo que esta caja todavía no envió al servidor (facturas, clientes, cajón), en orden, y lo enviado en la semana',
+              ),
+            ]),
           ],
         ),
       ),
