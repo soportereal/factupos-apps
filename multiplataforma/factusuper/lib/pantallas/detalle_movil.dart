@@ -8,6 +8,36 @@
 part of 'caja.dart';
 
 extension _DetalleMovil on _EstadoCaja {
+  /// Venta del SERVIDOR (no se cobró en este equipo): con internet se pide su detalle (venta_detalle_paso.php = el
+  /// venta_detalle.php de la web) y se abre la MISMA pantalla de detalle. Dueño 6-dic: «si hay internet tengo que tener
+  /// la capacidad de [abrir] las ventas del servidor». Reimprimir, PDF, correo, NC/ND y clonar trabajan por número.
+  Future<void> _fmDetalleServidor(String numero, String tipodoc) async {
+    final con = Conexion(
+      llave: widget.config.llave,
+      cajero: widget.cajero.usuario,
+    );
+    Map<String, dynamic> j;
+    try {
+      j = await con.post(rutaVentaDetalle, {
+        'numero': numero,
+        if (tipodoc.isNotEmpty) 'tipodoc': tipodoc,
+      }, espera: const Duration(seconds: 20));
+    } catch (_) {
+      return _aviso('Sin conexión: no se pudo abrir la venta.', error: true);
+    } finally {
+      con.cerrar();
+    }
+    if (!mounted) return;
+    if (j['success'] != true) {
+      return _aviso(
+        '${j['error'] ?? 'No se pudo abrir la venta'}',
+        error: true,
+      );
+    }
+    final v = ventaDelServidor(j, widget.datos.estacion);
+    await _fmDetalleVenta(v);
+  }
+
   Future<void> _fmDetalleVenta(Map<String, dynamic> v) async {
     final accion = await Navigator.of(context).push<String>(
       MaterialPageRoute(
@@ -53,7 +83,8 @@ extension _DetalleMovil on _EstadoCaja {
         ((l['tipoPrecio'] as num?) ?? 1).toInt(),
       );
       if (msg.isNotEmpty) n++;
-      final serie = '${l['serie'] ?? ''}'.trim(); // «Detalle / Serie», como el clonar de la web
+      final serie = '${l['serie'] ?? ''}'
+          .trim(); // «Detalle / Serie», como el clonar de la web
       if (serie.isNotEmpty && doc.lineas.length > antes && _sel >= 0) {
         doc.lineas[_sel].serie = serie;
       }
@@ -800,4 +831,86 @@ class _EstadoDetalleVenta extends State<_DetalleVenta> {
       ],
     ),
   );
+}
+
+const rutaVentaDetalle = '/apis/shared/venta/factusuper/venta_detalle_paso.php';
+
+/// Convierte el detalle de la web (venta_detalle.php) al mapa que usa la pantalla de detalle de la app (el mismo
+/// formato que guarda la cola: estado · factura · total · paquete{cliente, lineas, pagos, tipoPago…}).
+Map<String, dynamic> ventaDelServidor(Map j, Map estacion) {
+  double n(Object? x) => x is num ? x.toDouble() : double.tryParse('$x') ?? 0;
+  String t(Object? x) => '${x ?? ''}'.trim();
+  final d = (j['documento'] as Map?) ?? const {};
+  final c = (j['cliente'] as Map?) ?? const {};
+  final credito =
+      const {'02', '2'}.contains(t(d['CondicionVenta'])) ||
+      t(d['FormaPago']) == '02';
+  // «dd/mm/aaaa hh:mm» → ISO
+  DateTime? cuando;
+  final m = RegExp(r'^(\d{2})/(\d{2})/(\d{4})\s+(\d{2}):(\d{2})')
+      .firstMatch(t(d['Fecha']));
+  if (m != null) {
+    cuando = DateTime(
+      int.parse(m[3]!),
+      int.parse(m[2]!),
+      int.parse(m[1]!),
+      int.parse(m[4]!),
+      int.parse(m[5]!),
+    );
+  }
+  final imp = (estacion['impresion'] as Map?) ?? const {};
+  final estado = n(d['Estado']).toInt();
+  return {
+    'origen': 'servidor',
+    'estado': estado == 2
+        ? 'procesada'
+        : (estado == 5 ? 'rechazada' : 'pendiente'),
+    'factura': {'numero': t(d['Numero'])},
+    'total': n(d['Total']),
+    'paquete': {
+      'documento': {
+        'tipoDocumento': t(d['TipoDoc']).isEmpty ? '01' : t(d['TipoDoc']),
+      },
+      'cliente': {'codigo': t(c['Codigo']), 'nombre': t(c['Nombre'])},
+      'clienteCompleto': {
+        'cedula': t(c['Cedula']),
+        'comercial': t(c['NombreComercial']),
+      },
+      'tipoPago': credito ? 'credito' : 'contado',
+      if (cuando != null) 'cobradoEn': cuando.toIso8601String(),
+      'agente': t(d['AgenteCodigo']).isNotEmpty
+          ? t(d['AgenteCodigo'])
+          : t(d['UsuarioCodigo']),
+      'usuario': t(d['UsuarioCodigo']),
+      'total': n(d['Total']),
+      'impresion': (imp[credito ? 'credito' : 'contado'] as Map?) ?? const {},
+      'lineas': [
+        for (final l in (j['lineas'] as List?) ?? const [])
+          if (l is Map)
+            {
+              'codigo': t(l['codigo']),
+              'nombre': t(l['nombre']),
+              'cantidad': n(l['cantidad']),
+              'precio': n(l['precioUnit']),
+              'descuento': n(l['descPct']),
+              'iva': n(l['ivaPct']),
+              'total': n(l['total']),
+              'bodega': t(l['bodega']),
+              'tipoPrecio': n(l['tipoPrecio']).toInt() == 0
+                  ? 1
+                  : n(l['tipoPrecio']).toInt(),
+              'serie': t(l['serie']),
+            },
+      ],
+      'pagos': [
+        for (final p in (j['detallePagos'] as List?) ?? const [])
+          if (p is Map && p['esVuelto'] != true)
+            {
+              'medio': t(p['medioPago']),
+              'cuenta': t(p['cuenta']),
+              'monto': n(p['monto']),
+            },
+      ],
+    },
+  };
 }

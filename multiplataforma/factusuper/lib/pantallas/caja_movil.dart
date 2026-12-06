@@ -1040,6 +1040,7 @@ extension _VistaMovil on _EstadoCaja {
           pendientes: widget.cola.pendientes.length,
           alEsteEquipo: _verVentas,
           alAbrirLocal: _fmDetalleVenta,
+          alAbrirServidor: _fmDetalleServidor,
           empresa: widget.config.empresa,
           comprobante:
               ((widget.datos.estacion['impresion'] as Map?)?['comprobante']

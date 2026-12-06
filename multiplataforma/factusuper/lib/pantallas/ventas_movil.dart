@@ -21,6 +21,9 @@ class _VentasMovil extends StatefulWidget {
   final Future<void> Function() alEsteEquipo;
   final Future<void> Function(Map<String, dynamic>) alAbrirLocal;
 
+  /// Venta del servidor (no está en este equipo): número y tipo de documento.
+  final Future<void> Function(String numero, String tipodoc) alAbrirServidor;
+
   /// Para los reportes: la empresa (cola de FactuPOS Print) y la impresora de comprobantes de la estación.
   final String empresa;
   final Map comprobante;
@@ -28,6 +31,7 @@ class _VentasMovil extends StatefulWidget {
     required this.llave,
     required this.cajero,
     required this.locales,
+    required this.alAbrirServidor,
     required this.pendientes,
     required this.alEsteEquipo,
     required this.alAbrirLocal,
@@ -160,16 +164,8 @@ class _EstadoVentasMovil extends State<_VentasMovil> {
       await widget.alAbrirLocal(local);
       return;
     }
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Esta venta no se cobró en este equipo: el detalle completo se ve en el equipo donde se hizo.',
-          ),
-          duration: Duration(seconds: 3),
-        ),
-      );
+    // Del servidor: con internet se abre su detalle (dueño 6-dic).
+    await widget.alAbrirServidor(num, _t(d['tipo']));
   }
 
   @override

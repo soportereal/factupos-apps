@@ -736,6 +736,7 @@ void main() {
     ];
     // Ventas del servidor (foto del dueño 28-nov): período + Mías/Todas + total; «Este equipo» = la lista de siempre.
     Map<String, dynamic>? pedidoReporte;
+    Map? pedidoDetalle;
     conexionClientePrueba = () => MockClient((r) async {
       if (r.url.path.endsWith('ventas_reporte.php')) {
         pedidoReporte = Map<String, dynamic>.from(jsonDecode(r.body) as Map);
@@ -766,6 +767,45 @@ void main() {
           }),
           200,
           headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (r.url.path.endsWith('venta_detalle_paso.php')) {
+        pedidoDetalle = jsonDecode(r.body) as Map;
+        return http.Response.bytes(
+          utf8.encode(
+            jsonEncode({
+              'success': true,
+              'documento': {
+                'Numero': '00200001040000003060',
+                'TipoDoc': '04',
+                'Fecha': '28/11/2026 09:30',
+                'CondicionVenta': '01',
+                'AgenteCodigo': '00027',
+                'UsuarioCodigo': '00027',
+                'Total': 25800,
+                'Estado': 2,
+              },
+              'cliente': {'Codigo': 'SN', 'Nombre': 'SIN NOMBRE'},
+              'lineas': [
+                {
+                  'codigo': 'P100',
+                  'nombre': 'Arroz Tío Pelón 1,8 kg',
+                  'cantidad': 12,
+                  'precioUnit': 1902.65,
+                  'descPct': 0,
+                  'ivaPct': 13,
+                  'total': 25800,
+                  'bodega': '01',
+                  'tipoPrecio': '1',
+                  'serie': '',
+                },
+              ],
+              'detallePagos': [
+                {'medioPago': '01', 'cuenta': '', 'monto': 25800},
+              ],
+            }),
+          ),
+          200,
         );
       }
       if (!r.url.path.endsWith('ventas_resumen.php')) {
@@ -882,6 +922,16 @@ void main() {
     await t.pump();
     await t.pump(const Duration(seconds: 1));
     await foto(t, '23b-factumovil-ventas-todas');
+    // Venta de OTRO equipo (servidor): con internet se abre su detalle (dueño 6-dic).
+    await t.tap(find.textContaining('25,800.00').first);
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    expect(pedidoDetalle?['numero'], '00200001040000003060');
+    expect(find.textContaining('Arroz Tío Pelón'), findsWidgets);
+    await foto(t, '23e-factumovil-venta-servidor');
+    await t.tap(find.byTooltip('Regresar').last);
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
     // Reportes de la web (Detalle x Factura / x Artículo): el período y Mías/Todas de la pantalla.
     await t.tap(find.text('Detalle x Artículo'));
     await t.pump();
