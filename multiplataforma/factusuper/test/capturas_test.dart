@@ -540,7 +540,7 @@ void main() {
     await t.tap(find.text('Procesar'));
     await t.pump();
     await t.pump(const Duration(seconds: 1));
-    await t.tap(find.text('Facturar a crédito'));
+    await t.tap(find.text('Crédito').last);
     await t.pump();
     await t.pump(const Duration(seconds: 8));
     await foto(t, '19-factumovil-credito');
@@ -1491,7 +1491,9 @@ void main() {
     await t.scrollUntilVisible(
       find.text('Ticket'),
       200,
-      scrollable: find.byType(Scrollable).last,
+      scrollable: find
+          .descendant(of: find.byType(BottomSheet), matching: find.byType(Scrollable))
+          .first,
     );
     await t.pump();
     await t.tap(find.text('Ticket').last);
@@ -1512,7 +1514,9 @@ void main() {
     await t.scrollUntilVisible(
       find.text('Histórico'),
       200,
-      scrollable: find.byType(Scrollable).last,
+      scrollable: find
+          .descendant(of: find.byType(BottomSheet), matching: find.byType(Scrollable))
+          .first,
     );
     await t.pump();
     await t.tap(find.text('Histórico').last);

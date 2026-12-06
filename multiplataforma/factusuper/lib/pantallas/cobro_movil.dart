@@ -65,6 +65,8 @@ extension _ProcesarMovil on _EstadoCaja {
         borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
       ),
       builder: (ctx) {
+        // Cuadros de 3 por fila: ícono arriba y el nombre completo abajo (dueño 6-dic: «gasta mucho espacio» y con la
+        // letra grande el subtítulo se cortaba en «Medio y mo…»). El subtítulo queda como ayuda al dejar el dedo.
         Widget ficha(
           IconData ico,
           Color color,
@@ -74,114 +76,90 @@ extension _ProcesarMovil on _EstadoCaja {
           String tip = 'Próximamente en la app',
         }) {
           final activo = accion != null;
-          final t = Material(
-            color: activo ? const Color(0xFFF8FAFD) : const Color(0xFFF1F3F6),
-            borderRadius: BorderRadius.circular(10),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(10),
-              onTap: activo ? () => Navigator.pop(ctx, accion) : null,
-              child: Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: _Fm.borde),
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: activo ? color : const Color(0xFF9CA3AF),
-                        borderRadius: BorderRadius.circular(9),
+          return Tooltip(
+            message: activo ? sub : tip,
+            child: Material(
+              color: activo ? Colors.white : const Color(0xFFF1F3F6),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(3),
+                side: const BorderSide(color: _Fm.borde),
+              ),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(3),
+                onTap: activo ? () => Navigator.pop(ctx, accion) : null,
+                child: Padding(
+                  padding: const EdgeInsets.all(4),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Container(
+                        width: 34,
+                        height: 34,
+                        decoration: BoxDecoration(
+                          color: activo ? color : const Color(0xFF9CA3AF),
+                          borderRadius: BorderRadius.circular(3),
+                        ),
+                        child: Icon(ico, color: Colors.white, size: 20),
                       ),
-                      child: Icon(ico, color: Colors.white, size: 22),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            titulo,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontWeight: FontWeight.w600,
-                              fontSize: 15,
-                              color: activo ? _Fm.tinta : _Fm.suave,
-                            ),
+                      const SizedBox(height: 4),
+                      Flexible(
+                        child: Text(
+                          titulo,
+                          textAlign: TextAlign.center,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontWeight: FontWeight.w600,
+                            fontSize: 12.5,
+                            height: 1.1,
+                            color: activo ? _Fm.tinta : _Fm.suave,
                           ),
-                          Text(
-                            sub,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: _Fm.suave,
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
           );
-          return activo ? t : Tooltip(message: tip, child: t);
         }
 
-        Widget seccion(IconData ico, String titulo, List<Widget> fichas) {
-          final filas = <Widget>[];
-          for (var i = 0; i < fichas.length; i += 2) {
-            filas.add(
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Row(
-                  children: [
-                    Expanded(child: fichas[i]),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: i + 1 < fichas.length
-                          ? fichas[i + 1]
-                          : const SizedBox(),
+        Widget seccion(IconData ico, String titulo, List<Widget> fichas) =>
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(4, 0, 4, 4),
+                    child: Row(
+                      children: [
+                        Icon(ico, size: 16, color: _Fm.suave),
+                        const SizedBox(width: 6),
+                        Text(
+                          titulo,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 1,
+                            color: _Fm.suave,
+                          ),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
+                  ),
+                  GridView.count(
+                    crossAxisCount: 4,
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    mainAxisSpacing: 6,
+                    crossAxisSpacing: 6,
+                    childAspectRatio: 0.95,
+                    children: fichas,
+                  ),
+                ],
               ),
             );
-          }
-          return Container(
-            margin: const EdgeInsets.fromLTRB(12, 10, 12, 0),
-            padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: _Fm.borde),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Icon(ico, size: 18, color: _Fm.suave),
-                    const SizedBox(width: 6),
-                    Text(
-                      titulo,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 1,
-                        color: _Fm.suave,
-                      ),
-                    ),
-                  ],
-                ),
-                ...filas,
-              ],
-            ),
-          );
-        }
 
         final cred = _infoCredito(doc.totales.total);
         return FractionallySizedBox(
@@ -438,7 +416,7 @@ Widget _fmCabeza(
   String titulo,
   String codigo,
 ) => Container(
-  padding: const EdgeInsets.fromLTRB(16, 14, 10, 14),
+  padding: const EdgeInsets.fromLTRB(14, 4, 4, 4),
   decoration: const BoxDecoration(
     gradient: LinearGradient(colors: [_Fm.navy1, _Fm.navy2]),
     borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
@@ -452,7 +430,7 @@ Widget _fmCabeza(
           titulo,
           style: const TextStyle(
             color: Colors.white,
-            fontSize: 20,
+            fontSize: 18,
             fontWeight: FontWeight.w700,
           ),
         ),
@@ -463,7 +441,6 @@ Widget _fmCabeza(
       IconButton(
         tooltip: 'Cerrar',
         onPressed: () => Navigator.pop(context),
-        style: IconButton.styleFrom(backgroundColor: const Color(0x33FFFFFF)),
         icon: const Icon(Icons.close, color: Colors.white),
       ),
     ],

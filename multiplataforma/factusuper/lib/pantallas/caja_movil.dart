@@ -608,45 +608,9 @@ extension _VistaMovil on _EstadoCaja {
     double r2(double n) => (n * 100).roundToDouble() / 100;
     final precioTotal = r2(l.precio * l.cantidad);
     final descMonto = r2(l.descuentoMonto);
-    final subtotal = r2(precioTotal - descMonto);
     final bodegaPropia = l.bodega.isNotEmpty;
     _fmVerCargar();
     final verUtil = doc.tienePermiso('064') && _fmVerPref('utilidad');
-    Widget celda(
-      String r,
-      String v, {
-      bool total = false,
-      bool resalta = false,
-    }) => Padding(
-      padding: const EdgeInsets.only(right: 14),
-      child: Column(
-        crossAxisAlignment: total
-            ? CrossAxisAlignment.end
-            : CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (!total)
-            Text(
-              r,
-              style: const TextStyle(
-                fontSize: 9,
-                fontWeight: FontWeight.w600,
-                color: _Fm.suave,
-              ),
-            ),
-          Text(
-            v,
-            style: TextStyle(
-              fontSize: total ? 14 : (resalta ? 12 : 10),
-              fontWeight: FontWeight.w700,
-              color: total
-                  ? _Fm.acento
-                  : (resalta ? const Color(0xFFB45309) : _Fm.tinta),
-            ),
-          ),
-        ],
-      ),
-    );
     Widget qty(
       String t,
       Color fondo,
@@ -764,10 +728,21 @@ extension _VistaMovil on _EstadoCaja {
                       ),
                     ),
                   ),
+                  const SizedBox(width: 6),
+                  // El total va arriba a la derecha, junto al nombre (dueño 6-dic: cada fila gastaba mucho espacio).
+                  Text(
+                    fmt(l.total),
+                    key: Key('fm-total-$i'),
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w800,
+                      color: _Fm.acento,
+                    ),
+                  ),
                 ],
               ),
             ),
-            const SizedBox(height: 3),
+            const SizedBox(height: 2),
             Row(
               children: [
                 Expanded(
@@ -870,25 +845,45 @@ extension _VistaMovil on _EstadoCaja {
                 ),
               ],
             ),
-            const SizedBox(height: 3),
+            const SizedBox(height: 2),
+            // Un solo renglón con los montos (antes 5 celdas con rótulo, en 2 o 3 renglones con letra grande).
             InkWell(
               onTap: () => _editar(i),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Wrap(
-                      runSpacing: 2,
-                      children: [
-                        celda('P.Ud', fmt(l.precio)),
-                        celda('Precio', fmt(precioTotal)),
-                        celda('Desc', fmt(descMonto), resalta: descMonto > 0),
-                        celda('Subtot', fmt(subtotal)),
-                        celda('IVA', fmt(l.iva)),
-                      ],
+              child: Text.rich(
+                TextSpan(
+                  style: const TextStyle(fontSize: 11, color: _Fm.suave),
+                  children: [
+                    TextSpan(
+                      text:
+                          '${fmt(l.precio)} × ${fmt(l.cantidad, l.fraccionable != 0 ? 3 : 0)} = ',
                     ),
-                  ),
-                  celda('', fmt(l.total), total: true),
-                ],
+                    TextSpan(
+                      text: fmt(precioTotal),
+                      style: const TextStyle(
+                        color: _Fm.tinta,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    if (descMonto > 0) ...[
+                      const TextSpan(text: '  · desc '),
+                      TextSpan(
+                        text: '-${fmt(descMonto)}',
+                        style: const TextStyle(
+                          color: Color(0xFFB45309),
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                    const TextSpan(text: '  · IVA '),
+                    TextSpan(
+                      text: fmt(l.iva),
+                      style: const TextStyle(
+                        color: _Fm.tinta,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ],
