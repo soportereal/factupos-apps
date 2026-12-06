@@ -110,7 +110,10 @@ class _EstadoApps extends State<PantallaApps> with WidgetsBindingObserver {
         () => _inst = {
           for (final e in (r ?? const {}).entries)
             if (e.value is Map)
-              e.key: Instalada(((e.value as Map)['versionCode'] as num?)?.toInt() ?? 0, '${(e.value as Map)['version'] ?? ''}'),
+              e.key: Instalada(
+                ((e.value as Map)['versionCode'] as num?)?.toInt() ?? 0,
+                '${(e.value as Map)['version'] ?? ''}',
+              ),
         },
       );
     } catch (_) {}
@@ -147,14 +150,18 @@ class _EstadoApps extends State<PantallaApps> with WidgetsBindingObserver {
         case 'ok':
           _aviso('Confirme «Instalar» en la ventana de Android.');
         case 'permiso':
-          _aviso('Android pide permiso: active «Permitir de esta fuente» para FactuPOS Apps, vuelva y toque otra vez «${_inst.containsKey(a.paquete) ? 'Actualizar' : 'Instalar'}».');
+          _aviso(
+            'Android pide permiso: active «Permitir de esta fuente» para FactuPOS Apps, vuelva y toque otra vez «${_inst.containsKey(a.paquete) ? 'Actualizar' : 'Instalar'}».',
+          );
         case 'firma':
           await _firmaDistinta(a);
         default:
           _aviso('No se pudo abrir el instalador de Android.');
       }
     } catch (e) {
-      if (mounted) _aviso(e is SocketException || e is TimeoutException ? 'Sin internet: no se pudo bajar ${a.nombre}.' : '$e');
+      if (mounted) {
+        _aviso(e is SocketException || e is TimeoutException ? 'Sin internet: no se pudo bajar ${a.nombre}.' : '$e');
+      }
     } finally {
       cliente.close();
       if (mounted) setState(() => _avance.remove(a.id));
@@ -220,64 +227,78 @@ class _EstadoApps extends State<PantallaApps> with WidgetsBindingObserver {
     final pendientes = apps == null
         ? 0
         : apps.where((a) => a.id != 'apps' && estadoDe(a, _inst[a.paquete]) == Estado.actualizar).length;
+    // #4201: el encabezado queda FIJO arriba; solo la lista se desliza por debajo.
     return Scaffold(
-      body: RefreshIndicator(
-        onRefresh: _cargar,
-        child: CustomScrollView(
-          slivers: [
-            SliverToBoxAdapter(child: _cabecera(pendientes)),
-            if (_error.isNotEmpty)
-              SliverToBoxAdapter(child: _cajaError())
-            else if (apps == null)
-              const SliverFillRemaining(child: Center(child: CircularProgressIndicator()))
-            else
-              SliverPadding(
-                padding: const EdgeInsets.only(top: 8),
-                sliver: SliverList.list(children: [for (final g in agrupar(apps)) for (final a in g.value) _tarjeta(a)]),
+      body: Column(
+        children: [
+          _cabecera(pendientes),
+          Expanded(
+            child: MediaQuery.removePadding(
+              context: context,
+              removeTop: true,
+              child: RefreshIndicator(
+                onRefresh: _cargar,
+                child: CustomScrollView(
+                  slivers: [
+                    if (_error.isNotEmpty)
+                      SliverToBoxAdapter(child: _cajaError())
+                    else if (apps == null)
+                      const SliverFillRemaining(child: Center(child: CircularProgressIndicator()))
+                    else
+                      SliverPadding(
+                        padding: const EdgeInsets.only(top: 8),
+                        sliver: SliverList.list(
+                          children: [
+                            for (final g in agrupar(apps))
+                              for (final a in g.value) _tarjeta(a),
+                          ],
+                        ),
+                      ),
+                    const SliverToBoxAdapter(child: SizedBox(height: 24)),
+                  ],
+                ),
               ),
-            const SliverToBoxAdapter(child: SizedBox(height: 24)),
-          ],
-        ),
+            ),
+          ),
+        ],
       ),
     );
   }
 
+  /// #4201 (dueño 6-dic-2026): franja DELGADA — solo logo, título y versión. «Actualizar todas» queda como un ícono
+  /// chico con el número, a la derecha, y solo cuando hay algo que actualizar.
   Widget _cabecera(int pendientes) => Container(
-    decoration: const BoxDecoration(
-      gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Marca.navy, Marca.navyOscuro]),
-    ),
-    padding: EdgeInsets.fromLTRB(18, MediaQuery.paddingOf(context).top + 16, 18, 18),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    color: Marca.navy,
+    padding: EdgeInsets.fromLTRB(14, MediaQuery.paddingOf(context).top + 6, 8, 6),
+    child: Row(
       children: [
-        Row(
-          children: [
-            ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.asset('assets/icono.png', width: 40, height: 40)),
-            const SizedBox(width: 12),
-            const Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('FactuPOS Apps', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800)),
-                  Text('Instalar, actualizar y quitar aplicaciones', style: TextStyle(color: Color(0xFFCBD5E1), fontSize: 13)),
-                ],
-              ),
-            ),
-            Text('v$versionApp', style: const TextStyle(color: Color(0xFFCBD5E1), fontSize: 12)),
-          ],
+        ClipRRect(
+          borderRadius: BorderRadius.circular(6),
+          child: Image.asset('assets/icono.png', width: 26, height: 26),
         ),
-        if (pendientes > 0) ...[
-          const SizedBox(height: 14),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              style: FilledButton.styleFrom(backgroundColor: Marca.celeste, foregroundColor: Marca.navyOscuro),
-              onPressed: _ocupado ? null : _actualizarTodo,
-              icon: const Icon(Icons.system_update_alt),
-              label: Text(pendientes == 1 ? 'Actualizar 1 aplicación' : 'Actualizar $pendientes aplicaciones'),
+        const SizedBox(width: 10),
+        const Expanded(
+          child: Text(
+            'FactuPOS Apps',
+            style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w800),
+          ),
+        ),
+        if (pendientes > 0)
+          IconButton(
+            tooltip: pendientes == 1 ? 'Actualizar 1 aplicación' : 'Actualizar $pendientes aplicaciones',
+            onPressed: _ocupado ? null : _actualizarTodo,
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints.tightFor(width: 36, height: 36),
+            padding: EdgeInsets.zero,
+            icon: Badge(
+              label: Text('$pendientes'),
+              backgroundColor: Marca.verde,
+              child: Icon(Icons.system_update_alt, color: _ocupado ? const Color(0xFF64748B) : Marca.celeste, size: 22),
             ),
           ),
-        ],
+        const SizedBox(width: 4),
+        Text('v$versionApp', style: const TextStyle(color: Color(0xFFCBD5E1), fontSize: 12)),
+        const SizedBox(width: 6),
       ],
     ),
   );
@@ -332,7 +353,8 @@ class _EstadoApps extends State<PantallaApps> with WidgetsBindingObserver {
     final avance = _avance[a.id];
     final abierta = _abiertas.contains(a.id);
     final propia = a.id == 'apps';
-    final linea = avance ??
+    final linea =
+        avance ??
         switch (est) {
           Estado.noInstalada => '${a.version}${a.tamano > 0 ? ' · ${megas(a.tamano)}' : ''}',
           Estado.alDia => '${i!.version} · al día',
@@ -349,21 +371,39 @@ class _EstadoApps extends State<PantallaApps> with WidgetsBindingObserver {
       derecha = const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2));
     } else {
       derecha = switch (est) {
-        Estado.noInstalada => _icono2(Icons.download_rounded, 'Instalar', Marca.navy, _ocupado ? null : () => _instalar(a)),
-        Estado.actualizar => _icono2(Icons.system_update_alt, 'Actualizar', Marca.verde, _ocupado ? null : () => _instalar(a)),
-        Estado.alDia => propia ? null : _icono2(Icons.delete_outline, 'Eliminar', rojo, _ocupado ? null : () => _desinstalar(a)),
+        Estado.noInstalada => _icono2(
+          Icons.download_rounded,
+          'Instalar',
+          Marca.navy,
+          _ocupado ? null : () => _instalar(a),
+        ),
+        Estado.actualizar => _icono2(
+          Icons.system_update_alt,
+          'Actualizar',
+          Marca.verde,
+          _ocupado ? null : () => _instalar(a),
+        ),
+        Estado.alDia =>
+          propia ? null : _icono2(Icons.delete_outline, 'Eliminar', rojo, _ocupado ? null : () => _desinstalar(a)),
       };
     }
     final detalle = <Widget>[
       if (est != Estado.noInstalada && !propia && avance == null)
         OutlinedButton(
-          style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact, tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+          style: OutlinedButton.styleFrom(
+            visualDensity: VisualDensity.compact,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
           onPressed: () => _abrir(a),
           child: const Text('Abrir'),
         ),
       if (est == Estado.actualizar && !propia && avance == null)
         TextButton(
-          style: TextButton.styleFrom(foregroundColor: rojo, visualDensity: VisualDensity.compact, tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+          style: TextButton.styleFrom(
+            foregroundColor: rojo,
+            visualDensity: VisualDensity.compact,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
           onPressed: _ocupado ? null : () => _desinstalar(a),
           child: const Text('Eliminar'),
         ),
@@ -372,7 +412,10 @@ class _EstadoApps extends State<PantallaApps> with WidgetsBindingObserver {
       margin: const EdgeInsets.fromLTRB(12, 2, 12, 2),
       elevation: 0,
       clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10), side: const BorderSide(color: Color(0xFFE2E8F0))),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: const BorderSide(color: Color(0xFFE2E8F0)),
+      ),
       color: Colors.white,
       child: InkWell(
         onTap: () => setState(() => abierta ? _abiertas.remove(a.id) : _abiertas.add(a.id)),
@@ -394,10 +437,18 @@ class _EstadoApps extends State<PantallaApps> with WidgetsBindingObserver {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(a.nombre, maxLines: 1, overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, height: 1.2)),
-                        Text(linea, maxLines: 1, overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: colorLinea, height: 1.2)),
+                        Text(
+                          a.nombre,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, height: 1.2),
+                        ),
+                        Text(
+                          linea,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: colorLinea, height: 1.2),
+                        ),
                       ],
                     ),
                   ),
@@ -422,5 +473,4 @@ class _EstadoApps extends State<PantallaApps> with WidgetsBindingObserver {
       ),
     );
   }
-
 }
