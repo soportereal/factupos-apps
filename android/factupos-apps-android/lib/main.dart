@@ -231,10 +231,10 @@ class _EstadoApps extends State<PantallaApps> with WidgetsBindingObserver {
             else if (apps == null)
               const SliverFillRemaining(child: Center(child: CircularProgressIndicator()))
             else
-              for (final g in agrupar(apps)) ...[
-                SliverToBoxAdapter(child: _tituloGrupo(g.key)),
-                SliverList.list(children: [for (final a in g.value) _tarjeta(a)]),
-              ],
+              SliverPadding(
+                padding: const EdgeInsets.only(top: 8),
+                sliver: SliverList.list(children: [for (final g in agrupar(apps)) for (final a in g.value) _tarjeta(a)]),
+              ),
             const SliverToBoxAdapter(child: SizedBox(height: 24)),
           ],
         ),
@@ -300,14 +300,6 @@ class _EstadoApps extends State<PantallaApps> with WidgetsBindingObserver {
     ),
   );
 
-  Widget _tituloGrupo(String g) => Padding(
-    padding: const EdgeInsets.fromLTRB(18, 18, 18, 6),
-    child: Text(
-      (g.isEmpty ? 'Esta aplicación' : g).toUpperCase(),
-      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, letterSpacing: 0.8, color: Marca.tintaSuave),
-    ),
-  );
-
   static IconData _icono(String id) => switch (id) {
     'apps' => Icons.apps,
     'factusuper' => Icons.shopping_cart_outlined,
@@ -320,107 +312,107 @@ class _EstadoApps extends State<PantallaApps> with WidgetsBindingObserver {
     _ => Icons.android,
   };
 
-  /// #4201 (dueño 6-dic-2026): la lista va COMPACTA — una fila por app (ícono, nombre y estado) — y el detalle
-  /// (descripción y botones) se abre solo al tocarla. Así casi siempre caben todas en una sola pantalla.
-  /// La que tiene actualización o está bajando muestra su acción en la fila, sin tener que abrirla.
+  /// #4201 (dueño 6-dic-2026): la lista va COMPACTA — una fila baja por app (ícono, nombre y estado) con su botón
+  /// a la DERECHA, solo ícono: bajar = Instalar, flecha verde = Actualizar, basurero = Eliminar (si está al día).
+  /// Sin títulos de grupo: la lista va seguida, en el orden de los grupos.
+  /// Al tocar la fila se abre el detalle (descripción, Abrir y, si hace falta, Eliminar).
+  /// Botón de solo ícono, chico, para la derecha de la fila (#4201).
+  static Widget _icono2(IconData ic, String ayuda, Color color, VoidCallback? accion) => IconButton(
+    tooltip: ayuda,
+    onPressed: accion,
+    icon: Icon(ic, color: accion == null ? const Color(0xFFCBD5E1) : color, size: 24),
+    visualDensity: VisualDensity.compact,
+    padding: EdgeInsets.zero,
+    constraints: const BoxConstraints.tightFor(width: 36, height: 36),
+  );
+
   Widget _tarjeta(AppCat a) {
     final i = _inst[a.paquete];
     final est = estadoDe(a, i);
     final avance = _avance[a.id];
     final abierta = _abiertas.contains(a.id);
+    final propia = a.id == 'apps';
     final linea = avance ??
         switch (est) {
-          Estado.noInstalada => 'No instalada · ${a.version}${a.tamano > 0 ? ' · ${megas(a.tamano)}' : ''}',
-          Estado.alDia => 'Instalada ${i!.version} · al día',
-          Estado.actualizar => 'Instalada ${i!.version} → nueva ${a.version}',
+          Estado.noInstalada => '${a.version}${a.tamano > 0 ? ' · ${megas(a.tamano)}' : ''}',
+          Estado.alDia => '${i!.version} · al día',
+          Estado.actualizar => '${i!.version} → ${a.version}',
         };
     final colorLinea = avance != null
         ? Marca.navy
         : est == Estado.actualizar
         ? Marca.verde
         : Marca.tintaSuave;
-    Widget? accionFila;
-    if (avance == null && est == Estado.actualizar && !abierta) {
-      accionFila = FilledButton(
-        style: FilledButton.styleFrom(
-          backgroundColor: Marca.verde,
-          visualDensity: VisualDensity.compact,
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-        ),
-        onPressed: _ocupado ? null : () => _instalar(a),
-        child: const Text('Actualizar'),
-      );
+    final rojo = Colors.red.shade700;
+    Widget? derecha;
+    if (avance != null) {
+      derecha = const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2));
+    } else {
+      derecha = switch (est) {
+        Estado.noInstalada => _icono2(Icons.download_rounded, 'Instalar', Marca.navy, _ocupado ? null : () => _instalar(a)),
+        Estado.actualizar => _icono2(Icons.system_update_alt, 'Actualizar', Marca.verde, _ocupado ? null : () => _instalar(a)),
+        Estado.alDia => propia ? null : _icono2(Icons.delete_outline, 'Eliminar', rojo, _ocupado ? null : () => _desinstalar(a)),
+      };
     }
-    final botones = Wrap(
-      spacing: 6,
-      runSpacing: 4,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        if (est == Estado.noInstalada)
-          FilledButton(onPressed: _ocupado ? null : () => _instalar(a), child: const Text('Instalar'))
-        else ...[
-          if (est == Estado.actualizar)
-            FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: Marca.verde),
-              onPressed: _ocupado ? null : () => _instalar(a),
-              child: const Text('Actualizar'),
-            ),
-          if (a.id != 'apps') OutlinedButton(onPressed: () => _abrir(a), child: const Text('Abrir')),
-          if (a.id != 'apps')
-            IconButton(
-              tooltip: 'Desinstalar',
-              onPressed: _ocupado ? null : () => _desinstalar(a),
-              icon: const Icon(Icons.delete_outline, color: Marca.tintaSuave),
-            ),
-        ],
-      ],
-    );
+    final detalle = <Widget>[
+      if (est != Estado.noInstalada && !propia && avance == null)
+        OutlinedButton(
+          style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact, tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+          onPressed: () => _abrir(a),
+          child: const Text('Abrir'),
+        ),
+      if (est == Estado.actualizar && !propia && avance == null)
+        TextButton(
+          style: TextButton.styleFrom(foregroundColor: rojo, visualDensity: VisualDensity.compact, tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+          onPressed: _ocupado ? null : () => _desinstalar(a),
+          child: const Text('Eliminar'),
+        ),
+    ];
     return Card(
-      margin: const EdgeInsets.fromLTRB(14, 3, 14, 3),
+      margin: const EdgeInsets.fromLTRB(12, 2, 12, 2),
       elevation: 0,
       clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: const BorderSide(color: Color(0xFFE2E8F0))),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10), side: const BorderSide(color: Color(0xFFE2E8F0))),
       color: Colors.white,
       child: InkWell(
         onTap: () => setState(() => abierta ? _abiertas.remove(a.id) : _abiertas.add(a.id)),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
+          padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
                 children: [
                   Container(
-                    width: 36,
-                    height: 36,
-                    decoration: BoxDecoration(color: const Color(0xFFE8EEF8), borderRadius: BorderRadius.circular(10)),
-                    child: Icon(_icono(a.id), color: Marca.navy, size: 20),
+                    width: 30,
+                    height: 30,
+                    decoration: BoxDecoration(color: const Color(0xFFE8EEF8), borderRadius: BorderRadius.circular(8)),
+                    child: Icon(_icono(a.id), color: Marca.navy, size: 18),
                   ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(a.nombre, maxLines: 1, overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, height: 1.2)),
                         Text(linea, maxLines: 1, overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: colorLinea)),
+                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: colorLinea, height: 1.2)),
                       ],
                     ),
                   ),
-                  ?accionFila,
-                  Icon(abierta ? Icons.expand_less : Icons.expand_more, color: Marca.tintaSuave),
+                  if (derecha != null) ...[const SizedBox(width: 8), derecha],
                 ],
               ),
               if (abierta)
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(48, 6, 6, 2),
+                  padding: const EdgeInsets.fromLTRB(40, 6, 0, 2),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       if (a.desc.isNotEmpty)
-                        Text(a.desc, style: const TextStyle(fontSize: 13, color: Marca.tintaSuave)),
-                      if (avance == null) ...[const SizedBox(height: 8), botones],
+                        Text(a.desc, style: const TextStyle(fontSize: 12, color: Marca.tintaSuave)),
+                      if (detalle.isNotEmpty) ...[const SizedBox(height: 6), Wrap(spacing: 6, children: detalle)],
                     ],
                   ),
                 ),
@@ -430,4 +422,5 @@ class _EstadoApps extends State<PantallaApps> with WidgetsBindingObserver {
       ),
     );
   }
+
 }
