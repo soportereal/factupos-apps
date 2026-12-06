@@ -900,6 +900,11 @@ Future<Map<String, dynamic>?> dialogoClienteEditar(
   Future<Map<String, dynamic>> Function(String cedula)? consultarCedula,
   // Alta: el cliente que ya tiene esa cédula en el equipo (se avisa antes de guardar).
   Map<String, dynamic>? Function(String cedula)? existente,
+  // #3957 (dueño 6-dic: «faltan partes»): con internet, el resto de MCL-001 como la web (Ubicación, Exonerar, Contrato,
+  // Comisiones, Bitácora…). GET con la llave → JSON, o null sin red. Solo en el celular.
+  Future<Map<String, dynamic>?> Function(String ruta, Map<String, String> q)?
+  servidor,
+  Map<String, String> agentes = const {},
 }) {
   final ctl = <String, TextEditingController>{
     for (final k in camposCliente)
@@ -936,11 +941,219 @@ Future<Map<String, dynamic>?> dialogoClienteEditar(
     if (!monedas.any((m) => '${m['codigo']}' == moneda)) moneda: moneda,
   };
 
-  return showDialog<Map<String, dynamic>>(
+  // ── El resto de MCL-001 (#3957) ─────────────────────────────────────────────────────────────────────────────────
+  // Se cargan del servidor (cliente_datos_obtener.php, el mismo de la web). `extraOrig` = cómo venían: al guardar
+  // solo viaja lo que cambió, y el servidor arma el registro completo (factusuper_cliente.php).
+  const textosExtra = [
+    'fecha_nacimiento',
+    'tipo_cliente',
+    'zona',
+    'interes',
+    'dia_cobro',
+    'monto_contrato',
+    'detalle_contrato',
+  ];
+  for (final k in textosExtra) {
+    ctl[k] = TextEditingController();
+  }
+  final sel = <String, String>{
+    'agente': '',
+    'tipo_comision': '',
+    'provincia': '',
+    'canton': '',
+    'distrito': '',
+    'barrio': '',
+  };
+  Map<String, String>? extraOrig;
+  var extraEstado = servidor == null
+      ? 'Estos datos se ven y se cambian con internet.'
+      : 'Cargando del servidor…';
+  final info = <String, String>{};
+  var provincias = <(String, String)>[];
+  var cantones = <(String, String)>[];
+  var distritos = <(String, String)>[];
+  var barrios = <(String, String)>[];
+  var zonas = <String>[];
+  var tiposCli = <String>[];
+  var exoneraciones = <Map<String, dynamic>>[];
+  var bitacora = <Map<String, dynamic>>[];
+  void Function(void Function())? refrescar;
+  void pintar(void Function() f) {
+    final r = refrescar;
+    if (r != null) {
+      r(f);
+    } else {
+      f();
+    }
+  }
+
+  String tx(Object? v) => '${v ?? ''}'.trim();
+  String sinCero(Object? v) {
+    final c = tx(v);
+    return c == '00' || c == '0' ? '' : c;
+  }
+
+  String numero(Object? v) {
+    final n = num.tryParse(tx(v));
+    if (n == null) return tx(v);
+    return n == n.roundToDouble() ? '${n.toInt()}' : '$n';
+  }
+
+  Map<String, String> extraAhora() => {
+    for (final k in textosExtra) k: ctl[k]!.text.trim(),
+    ...sel,
+  };
+  Future<Map<String, dynamic>?> pedir(
+    String ruta, [
+    Map<String, String> q = const {},
+  ]) async {
+    try {
+      return await servidor!(ruta, q);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<List<(String, String)>> terr(
+    String archivo,
+    String clave,
+    Map<String, String> q,
+  ) async {
+    final j = await pedir('/apis/shared/territorio/$archivo', q);
+    return [
+      for (final x in (j?[clave] as List? ?? const []))
+        if (x is Map) (tx(x['Cod']), tx(x['Nom'])),
+    ];
+  }
+
+  Future<void> cargarCantones() async {
+    final p = sel['provincia']!;
+    final l = p.isEmpty
+        ? <(String, String)>[]
+        : await terr('cantones.php', 'cantones', {'provincia': p});
+    pintar(() => cantones = l);
+  }
+
+  Future<void> cargarDistritos() async {
+    final p = sel['provincia']!, c = sel['canton']!;
+    final l = p.isEmpty || c.isEmpty
+        ? <(String, String)>[]
+        : await terr('distritos.php', 'distritos', {
+            'provincia': p,
+            'canton': c,
+          });
+    pintar(() => distritos = l);
+  }
+
+  Future<void> cargarBarrios() async {
+    final p = sel['provincia']!, c = sel['canton']!, d = sel['distrito']!;
+    final l = p.isEmpty || c.isEmpty || d.isEmpty
+        ? <(String, String)>[]
+        : await terr('barrios.php', 'barrios', {
+            'provincia': p,
+            'canton': c,
+            'distrito': d,
+          });
+    pintar(() => barrios = l);
+  }
+
+  // Cliente todavía PROVISIONAL (N-…, creado sin internet): el servidor no lo conoce. Se llena como un alta y lo que se
+  // toque se suma a esa alta pendiente (Clientes.editar lo junta).
+  final codigoCli = tx(original['codigo']);
+  final conServidor = !esNuevo && !codigoCli.toUpperCase().startsWith('N-');
+  Future<void> cargarExtras() async {
+    final codigo = codigoCli;
+    if (conServidor) {
+      final j = await pedir('/apis/shared/clientes/cliente_datos_obtener.php', {
+        'codigo': codigo,
+      });
+      final d = j?['data'];
+      if (j == null || d is! Map) {
+        pintar(
+          () => extraEstado = j == null
+              ? 'Sin internet: estos datos se ven y se cambian con conexión.'
+              : 'No se pudieron cargar: ${tx(j['message'] ?? j['error'])}',
+        );
+        return;
+      }
+      pintar(() {
+        info['codigo'] = tx(d['ClienteCodigo']);
+        info['estado'] = tx(d['ClienteEstadoCodigo']) == '1'
+            ? 'Activo'
+            : 'Inactivo';
+        final cre = tx(d['FechaCreado']);
+        info['creado'] = cre.length >= 10 ? cre.substring(0, 10) : cre;
+        final ult = tx(d['UltimaVenta']);
+        info['ultima'] = ult.isEmpty
+            ? 'Sin ventas'
+            : (ult.length >= 10 ? ult.substring(0, 10) : ult);
+        info['cuenta'] = tx(d['CuentaPrincipal']);
+        ctl['fecha_nacimiento']!.text = tx(d['FechaNacimiento']);
+        ctl['tipo_cliente']!.text = tx(d['Tipo']);
+        ctl['zona']!.text = tx(d['Zona']);
+        ctl['interes']!.text = numero(d['PorcentajeInteres']);
+        ctl['dia_cobro']!.text = tx(d['DiaCobro']);
+        ctl['monto_contrato']!.text = numero(d['MontoContrato']);
+        ctl['detalle_contrato']!.text = tx(d['DetalleContrato']);
+        sel['agente'] = tx(d['AgenteVentaCodigo']);
+        sel['tipo_comision'] = tx(d['TipoComision']);
+        sel['provincia'] = sinCero(d['ProvinciaCodigo']);
+        sel['canton'] = sinCero(d['CantonCodigo']);
+        sel['distrito'] = sinCero(d['DistritoCodigo']);
+        sel['barrio'] = sinCero(d['BarrioCodigo']);
+      });
+    }
+    pintar(() {
+      extraOrig = extraAhora();
+      extraEstado = '';
+    });
+    final pv = await terr('provincias.php', 'provincias', {});
+    pintar(() => provincias = pv);
+    await cargarCantones();
+    await cargarDistritos();
+    await cargarBarrios();
+    final z = await pedir('/apis/shared/clientes/cliente_zonas_listar.php');
+    final t = await pedir('/apis/shared/clientes/cliente_tipos_listar.php');
+    pintar(() {
+      zonas = [
+        for (final x in (z?['zonas'] as List? ?? const []))
+          if (x is Map && tx(x['Nombre']).isNotEmpty) tx(x['Nombre']),
+      ];
+      tiposCli = [
+        for (final x in (t?['tipos'] as List? ?? const []))
+          if (x is Map && tx(x['Nombre']).isNotEmpty) tx(x['Nombre']),
+      ];
+    });
+    if (conServidor) {
+      final ex = await pedir(
+        '/apis/shared/clientes/cliente_exoneracion_obtener.php',
+        {'cliente_id': codigo},
+      );
+      final bi = await pedir(
+        '/apis/shared/clientes/cliente_bitacora_obtener.php',
+        {'cliente_id': codigo},
+      );
+      pintar(() {
+        exoneraciones = [
+          for (final x in (ex?['exoneraciones'] as List? ?? const []))
+            if (x is Map) Map<String, dynamic>.from(x),
+        ];
+        bitacora = [
+          for (final x in (bi?['registros'] as List? ?? const []))
+            if (x is Map) Map<String, dynamic>.from(x),
+        ];
+      });
+    }
+  }
+
+  if (movil && servidor != null) cargarExtras();
+
+  final abierto = showDialog<Map<String, dynamic>>(
     context: context,
     barrierDismissible: false,
     builder: (ctx) => StatefulBuilder(
       builder: (ctx, set) {
+        refrescar = set;
         Future<void> enviar() async {
           if (guardando) return;
           final v = <String, dynamic>{
@@ -949,6 +1162,28 @@ Future<Map<String, dynamic>?> dialogoClienteEditar(
             'moneda': moneda,
             for (final e in checks.entries) e.key: e.value ? 1 : 0,
           };
+          for (final k in textosExtra) {
+            v.remove(k);
+          }
+          final o = extraOrig;
+          if (o != null) {
+            final a = extraAhora();
+            final fn = a['fecha_nacimiento']!;
+            if (fn.isNotEmpty && !RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(fn)) {
+              return set(
+                () => error =
+                    'Fecha de nacimiento: use aaaa-mm-dd (ej. 1990-05-31).',
+              );
+            }
+            for (final k in ['interes', 'monto_contrato', 'dia_cobro']) {
+              if (a[k]!.isNotEmpty && num.tryParse(a[k]!) == null) {
+                return set(() => error = 'Revise el número en «$k».');
+              }
+            }
+            for (final e in a.entries) {
+              if (e.value != (o[e.key] ?? '')) v[e.key] = e.value;
+            }
+          }
           set(() => guardando = true);
           final (c, e) = await guardar(v);
           if (!ctx.mounted) return;
@@ -1181,6 +1416,243 @@ Future<Map<String, dynamic>?> dialogoClienteEditar(
             marca('no_forzar_credito', 'No forzar crédito'),
           ],
         );
+        // ── Fichas del resto de MCL-001 (#3957) ──
+        final listo = extraOrig != null;
+        Widget gris(String t) => Text(
+          t,
+          style: const TextStyle(color: Marca.tintaSuave, fontSize: 12.5),
+        );
+        Widget dato(String etq, String val) => Row(
+          children: [
+            Expanded(child: gris(etq)),
+            Flexible(
+              child: Text(
+                val.isEmpty ? '—' : val,
+                textAlign: TextAlign.right,
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+            ),
+          ],
+        );
+        Widget lista(
+          String k,
+          String etiqueta,
+          List<(String, String)> ops, {
+          ValueChanged<String>? cambio,
+          String ninguno = '(ninguno)',
+        }) {
+          final v = sel[k]!;
+          final items = [
+            ('', ninguno),
+            ...ops,
+            if (v.isNotEmpty && !ops.any((o) => o.$1 == v)) (v, v),
+          ];
+          return DropdownButtonFormField<String>(
+            key: ValueKey('mcl001-$k-${ops.length}-$v'),
+            initialValue: v,
+            isExpanded: true,
+            decoration: InputDecoration(labelText: etiqueta),
+            items: [
+              for (final o in items)
+                DropdownMenuItem(
+                  value: o.$1,
+                  child: Text(o.$2, overflow: TextOverflow.ellipsis),
+                ),
+            ],
+            onChanged: !listo
+                ? null
+                : (x) {
+                    set(() => sel[k] = x ?? '');
+                    cambio?.call(x ?? '');
+                  },
+          );
+        }
+
+        Widget sugerido(String k, String etiqueta, List<String> ops) => campo(
+          k,
+          etiqueta,
+          soloLectura: !listo,
+          sufijo: ops.isEmpty || !listo
+              ? null
+              : PopupMenuButton<String>(
+                  tooltip: 'Elegir',
+                  icon: const Icon(Icons.arrow_drop_down),
+                  itemBuilder: (_) => [
+                    for (final o in ops)
+                      PopupMenuItem(value: o, child: Text(o)),
+                  ],
+                  onSelected: (o) => set(() => ctl[k]!.text = o),
+                ),
+        );
+        List<Widget> conAviso(List<Widget> l) => [
+          if (extraEstado.isNotEmpty) gris(extraEstado),
+          ...l,
+        ];
+        final esencialMas = <Widget>[
+          if (conServidor)
+            dato('Código', info['codigo'] ?? tx(original['codigo'])),
+          campo(
+            'fecha_nacimiento',
+            'Fecha de nacimiento',
+            ayuda: 'aaaa-mm-dd',
+            soloLectura: !listo,
+            sufijo: !listo
+                ? null
+                : IconButton(
+                    tooltip: 'Calendario',
+                    icon: const Icon(Icons.calendar_month_outlined),
+                    onPressed: () async {
+                      final hoy = DateTime.now();
+                      final f = await showDatePicker(
+                        context: ctx,
+                        initialDate:
+                            DateTime.tryParse(ctl['fecha_nacimiento']!.text) ??
+                            DateTime(hoy.year - 30),
+                        firstDate: DateTime(1900),
+                        lastDate: hoy,
+                      );
+                      if (f != null) {
+                        set(
+                          () => ctl['fecha_nacimiento']!.text =
+                              '${f.year}-${f.month.toString().padLeft(2, '0')}-${f.day.toString().padLeft(2, '0')}',
+                        );
+                      }
+                    },
+                  ),
+          ),
+        ];
+        final clasificacionMas = <Widget>[
+          lista('agente', 'Agente de ventas', [
+            for (final e in agentes.entries) (e.key, '${e.value} (${e.key})'),
+          ], ninguno: 'Sin agente'),
+          sugerido('tipo_cliente', 'Tipo de cliente', tiposCli),
+          sugerido('zona', 'Zona', zonas),
+          if (conServidor) ...[
+            dato('Estado', info['estado'] ?? ''),
+            dato('Fecha de creación', info['creado'] ?? ''),
+            dato('Última venta', info['ultima'] ?? ''),
+          ],
+        ];
+        final ubicacion = conAviso([
+          lista(
+            'provincia',
+            'Provincia',
+            provincias,
+            cambio: (_) {
+              set(() {
+                sel['canton'] = sel['distrito'] = sel['barrio'] = '';
+                cantones = distritos = barrios = [];
+              });
+              cargarCantones();
+            },
+          ),
+          lista(
+            'canton',
+            'Cantón',
+            cantones,
+            cambio: (_) {
+              set(() {
+                sel['distrito'] = sel['barrio'] = '';
+                distritos = barrios = [];
+              });
+              cargarDistritos();
+            },
+          ),
+          lista(
+            'distrito',
+            'Distrito',
+            distritos,
+            cambio: (_) {
+              set(() {
+                sel['barrio'] = '';
+                barrios = [];
+              });
+              cargarBarrios();
+            },
+          ),
+          lista('barrio', 'Barrio', barrios),
+        ]);
+        final creditoMas = <Widget>[
+          campo(
+            'interes',
+            '% Interés',
+            soloLectura: !listo,
+            teclado: TextInputType.number,
+          ),
+          campo(
+            'dia_cobro',
+            'Día de cobro',
+            soloLectura: !listo,
+            teclado: TextInputType.number,
+          ),
+          if (conServidor)
+            dato(
+              'Cuenta principal (CxC)',
+              (info['cuenta'] ?? '').isEmpty
+                  ? 'Su propia cuenta'
+                  : info['cuenta']!,
+            ),
+        ];
+        final exonerar = conAviso([
+          if (listo && exoneraciones.isEmpty) gris('Sin exoneraciones.'),
+          for (final x in exoneraciones)
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                border: Border.all(color: Marca.borde),
+                borderRadius: BorderRadius.circular(3),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${tx(x['ExDocumento'])} · ${numero(x['ExPorcentajeExoneracion'])}%',
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  Text(tx(x['ExNombreInstitucion'])),
+                  gris(
+                    'Vence ${tx(x['FechaVencimiento']).split(' ').first} · '
+                    '${tx(x['TotalCabys']).isEmpty ? 0 : tx(x['TotalCabys'])} CABYS'
+                    '${tx(x['EsDefault']) == '1' ? ' · predeterminada' : ''}',
+                  ),
+                ],
+              ),
+            ),
+          if (listo)
+            gris(
+              'Para agregar o cambiar exoneraciones use FactuPOS web › Clientes.',
+            ),
+        ]);
+        final contrato = conAviso([
+          campo(
+            'monto_contrato',
+            'Monto contrato',
+            soloLectura: !listo,
+            teclado: TextInputType.number,
+          ),
+          campo('detalle_contrato', 'Detalle de contrato', soloLectura: !listo),
+        ]);
+        final comisiones = conAviso([
+          lista('tipo_comision', 'Tipo de comisión', const [
+            ('R', 'R - Retenido'),
+            ('E', 'E - Entregado'),
+          ], ninguno: 'Sin comisión'),
+        ]);
+        final bita = conAviso([
+          if (listo && bitacora.isEmpty) gris('Sin registros.'),
+          for (final r in bitacora.take(40))
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                gris(
+                  '${tx(r['Fecha']).length >= 16 ? tx(r['Fecha']).substring(0, 16) : tx(r['Fecha'])}'
+                  ' · ${tx(r['UsuarioCodigo'])}'
+                  '${tx(r['DetalleTipo']).isEmpty ? '' : ' · ${tx(r['DetalleTipo'])}'}',
+                ),
+                Text(tx(r['Evento'])),
+              ],
+            ),
+        ]);
         // MCL-001 en el celular: FICHAS como la web (Esencial · Contacto · Clasificación · Crédito), dueño 6-dic:
         // «no salen sus fichas, los grupos». Cada una se pliega; Esencial abre abierta.
         Widget ficha(
@@ -1234,7 +1706,7 @@ Future<Map<String, dynamic>?> dialogoClienteEditar(
             'nombre',
             req('Nombre jurídico / Razón social'),
             ancho: 534,
-            foco: !esNuevo,
+            foco: !esNuevo && !movil, // celular: sin foco al abrir (si no, al elegir una lista la pantalla salta al nombre)
           ),
           campo(
             'comercial',
@@ -1308,7 +1780,7 @@ Future<Map<String, dynamic>?> dialogoClienteEditar(
                 ficha(
                   Icons.person_outline,
                   'Esencial',
-                  principales,
+                  [...principales, ...esencialMas],
                   abierta: true,
                   color: const Color(0xFF3B82F6),
                 ),
@@ -1320,12 +1792,46 @@ Future<Map<String, dynamic>?> dialogoClienteEditar(
                 ),
                 ficha(Icons.sell_outlined, 'Clasificación', [
                   ...otros.sublist(3, 6),
+                  ...clasificacionMas,
                   marca('exento', 'Exento de IVA'),
                 ], color: const Color(0xFF8B5CF6)),
+                ficha(
+                  Icons.location_on_outlined,
+                  'Ubicación',
+                  ubicacion,
+                  color: const Color(0xFF0D9488),
+                ),
                 ficha(Icons.credit_card, 'Crédito', [
                   ...otros.sublist(6),
+                  ...creditoMas,
                   marca('no_forzar_credito', 'No forzar crédito'),
                 ], color: const Color(0xFFF59E0B)),
+                if (conServidor)
+                  ficha(
+                    Icons.verified_user_outlined,
+                    'Exonerar',
+                    exonerar,
+                    color: const Color(0xFF22C55E),
+                  ),
+                ficha(
+                  Icons.description_outlined,
+                  'Contrato',
+                  contrato,
+                  color: const Color(0xFF64748B),
+                ),
+                ficha(
+                  Icons.percent,
+                  'Comisiones',
+                  comisiones,
+                  color: const Color(0xFFEC4899),
+                ),
+                if (conServidor)
+                  ficha(
+                    Icons.menu_book_outlined,
+                    'Bitácora',
+                    bita,
+                    color: const Color(0xFF6366F1),
+                  ),
               ] else ...[
                 Wrap(
                   spacing: 14,
@@ -1475,6 +1981,8 @@ Future<Map<String, dynamic>?> dialogoClienteEditar(
       },
     ),
   );
+  abierto.whenComplete(() => refrescar = null);
+  return abierto;
 }
 
 /// MV-106 · Exoneración (igual que FactuDesk) sobre [indices]. → 'aplicar' / 'quitar' con el plan, o null.

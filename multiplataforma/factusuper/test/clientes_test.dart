@@ -229,6 +229,40 @@ void main() {
     expect((await c.pendientes()).single['estado'], 'rechazado');
   });
 
+  test('MCL-001 completo (#3957): los extra viajan solo si vienen (ya filtrados) y no se guardan en el equipo', () async {
+    final d = datos();
+    final c = cl(d);
+    await c.editar('00010', {
+      ...d.cliente('00010')!,
+      'zona': 'Escazú',
+      'provincia': '1',
+      'tipo_comision': '',
+    }, '00006');
+    final p = (await c.pendientes()).single;
+    expect(p['cambios'], {
+      'zona': 'Escazú',
+      'provincia': '1',
+      'tipo_comision': '',
+    });
+    expect(d.cliente('00010')!.containsKey('zona'), isFalse);
+    // Alta: solo los extra con valor.
+    final (n, e) = await c.crear({
+      'nombre': 'Nuevo SA',
+      'cedula': '3101555666',
+      'tipo_cedula': '02',
+      'email_factura': 'a@b.com',
+      'actividad': '4752.0',
+      'tipo_precio': '1',
+      'zona': 'Centro',
+      'barrio': '',
+    }, '00006');
+    expect(e, '');
+    final alta = (await c.pendientes()).firstWhere((x) => x['nuevo'] == true);
+    expect((alta['cambios'] as Map)['zona'], 'Centro');
+    expect((alta['cambios'] as Map).containsKey('barrio'), isFalse);
+    expect(n, isNotNull);
+  });
+
   test('permisos 311 / 313 y el genérico', () async {
     final d = datos(permisos: const []);
     final c = cl(d);

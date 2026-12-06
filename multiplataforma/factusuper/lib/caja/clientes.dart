@@ -40,6 +40,24 @@ const camposCliente = [
   'actividad',
 ];
 const checksCliente = ['exento', 'no_forzar_credito'];
+
+/// El resto de MCL-001 (#3957, dueño 6-dic: «faltan partes»). Se cargan del servidor al abrir (con internet) y solo
+/// viajan los que se TOCARON: el servidor arma el registro completo y cambia solo estos (factusuper_cliente.php).
+const camposExtra = [
+  'fecha_nacimiento',
+  'agente',
+  'tipo_cliente',
+  'zona',
+  'provincia',
+  'canton',
+  'distrito',
+  'barrio',
+  'interes',
+  'dia_cobro',
+  'monto_contrato',
+  'detalle_contrato',
+  'tipo_comision',
+];
 const _numericos = ['tipo_precio', 'descuento', 'monto_credito', 'plazo'];
 
 String _t(Object? v) => '${v ?? ''}'.trim();
@@ -198,6 +216,9 @@ class ClientesLocal {
       return (null, 'Sin permiso para crear clientes (311)');
     }
     final v = normalizar(formulario);
+    for (final k in camposExtra) {
+      if (_t(formulario[k]).isNotEmpty) v[k] = _t(formulario[k]);
+    }
     final e = validar(v, esNuevo: true);
     if (e.isNotEmpty) return (null, e);
     if (_t(v['cedula']).isEmpty) {
@@ -262,8 +283,16 @@ class ClientesLocal {
           : _t(antes) == _t(ahora);
       if (!igual) cambios[k] = ahora;
     }
+    // Los extra ya vienen filtrados por el diálogo (solo los que cambiaron contra lo que trajo el servidor).
+    for (final k in camposExtra) {
+      if (formulario.containsKey(k)) cambios[k] = _t(formulario[k]);
+    }
     if (cambios.isEmpty) return (null, '');
-    original.addAll(cambios);
+    // Los extra no se guardan en la copia del equipo (no los usa la caja; se leen del servidor al abrir MCL-001).
+    original.addAll({
+      for (final e in cambios.entries)
+        if (!camposExtra.contains(e.key)) e.key: e.value,
+    });
     datos.clientes[codigo.toUpperCase()] = original;
     await _guardarClientes();
     final pend = await pendientes();

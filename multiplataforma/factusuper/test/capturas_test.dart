@@ -626,14 +626,19 @@ void main() {
     await t.pump(const Duration(seconds: 1));
     // «Detalle / Serie»: se guarda con la línea y se ve bajo el nombre; después se borra (la venta queda igual)
     Future<void> detalle(String texto) async {
-      await t.tap(find.textContaining('Arroz Tío Pelón 1,8 kg').first, warnIfMissed: false);
+      await t.tap(
+        find.textContaining('Arroz Tío Pelón 1,8 kg').first,
+        warnIfMissed: false,
+      );
       await t.pump();
       await t.pump(const Duration(seconds: 1));
       // la ventana es una lista perezosa: con letra grande el campo no está construido hasta bajar
       await t.scrollUntilVisible(
         find.byKey(const Key('mfm-detalle')),
         200,
-        scrollable: find.ancestor(of: find.text('REAL'), matching: find.byType(Scrollable)).first,
+        scrollable: find
+            .ancestor(of: find.text('REAL'), matching: find.byType(Scrollable))
+            .first,
       );
       await t.pump();
       await t.enterText(find.byKey(const Key('mfm-detalle')), texto);
@@ -1267,8 +1272,96 @@ void main() {
 
     // ── #3957 Correo y WhatsApp: guardar en el servidor (número) → cotizacion_paso.php con los archivos de la web ──
     final pasos = <(String, Map<String, dynamic>)>[];
+    // MCL-001 completo (#3957): lo que el diálogo lee del servidor al abrir (GET con la llave).
+    final pasosGet = <String>[];
+    const mcl001 = <String, Object>{
+      'cliente_datos_obtener.php': {
+        'status': 'success',
+        'data': {
+          'ClienteCodigo': '00777',
+          'ClienteEstadoCodigo': '1',
+          'FechaCreado': '2026-11-28 09:30:00',
+          'UltimaVenta': null,
+          'CuentaPrincipal': '',
+          'FechaNacimiento': '',
+          'Tipo': 'Mayorista',
+          'Zona': 'Escazú',
+          'PorcentajeInteres': '0.00',
+          'DiaCobro': '',
+          'MontoContrato': '0.00',
+          'DetalleContrato': '',
+          'AgenteVentaCodigo': '00006',
+          'TipoComision': '',
+          'ProvinciaCodigo': '1',
+          'CantonCodigo': '02',
+          'DistritoCodigo': '03',
+          'BarrioCodigo': '00',
+        },
+      },
+      'provincias.php': {
+        'success': true,
+        'provincias': [
+          {'Cod': '1', 'Nom': 'San José'},
+          {'Cod': '2', 'Nom': 'Alajuela'},
+        ],
+      },
+      'cantones.php': {
+        'success': true,
+        'cantones': [
+          {'Cod': '01', 'Nom': 'San José'},
+          {'Cod': '02', 'Nom': 'Escazú'},
+        ],
+      },
+      'distritos.php': {
+        'success': true,
+        'distritos': [
+          {'Cod': '01', 'Nom': 'Escazú'},
+          {'Cod': '03', 'Nom': 'San Rafael'},
+        ],
+      },
+      'barrios.php': {
+        'success': true,
+        'barrios': [
+          {'Cod': '01', 'Nom': 'Guachipelín'},
+        ],
+      },
+      'cliente_zonas_listar.php': {
+        'success': true,
+        'zonas': [
+          {'Nombre': 'Centro'},
+          {'Nombre': 'Escazú'},
+        ],
+      },
+      'cliente_tipos_listar.php': {
+        'success': true,
+        'tipos': [
+          {'Nombre': 'Detalle'},
+          {'Nombre': 'Mayorista'},
+        ],
+      },
+      'cliente_exoneracion_obtener.php': {'success': true, 'exoneraciones': []},
+      'cliente_bitacora_obtener.php': {
+        'success': true,
+        'registros': [
+          {
+            'Fecha': '2026-11-28 09:30:00',
+            'UsuarioCodigo': '00006',
+            'Evento': 'Cliente creado desde FactuMóvil',
+            'DetalleTipo': '',
+          },
+        ],
+      },
+    };
     conexionClientePrueba = () => MockClient((r) async {
       final ruta = r.url.path.split('/').last;
+      if (r.method == 'GET' && mcl001.containsKey(ruta)) {
+        pasosGet.add(ruta);
+        return http.Response.bytes(
+          utf8.encode(jsonEncode(mcl001[ruta])),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
       if (ruta != 'cotizacion_enviar.php' &&
           ruta != 'cotizacion_paso.php' &&
           ruta != 'estado_cuenta_paso.php' &&
@@ -1542,7 +1635,10 @@ void main() {
       find.text('Ticket'),
       200,
       scrollable: find
-          .descendant(of: find.byType(BottomSheet), matching: find.byType(Scrollable))
+          .descendant(
+            of: find.byType(BottomSheet),
+            matching: find.byType(Scrollable),
+          )
           .first,
     );
     await t.pump();
@@ -1565,7 +1661,10 @@ void main() {
       find.text('Histórico'),
       200,
       scrollable: find
-          .descendant(of: find.byType(BottomSheet), matching: find.byType(Scrollable))
+          .descendant(
+            of: find.byType(BottomSheet),
+            matching: find.byType(Scrollable),
+          )
           .first,
     );
     await t.pump();
@@ -1725,7 +1824,10 @@ void main() {
       find.text('Crédito').last,
       200,
       scrollable: find
-          .descendant(of: find.byType(Dialog), matching: find.byType(Scrollable))
+          .descendant(
+            of: find.byType(Dialog),
+            matching: find.byType(Scrollable),
+          )
           .first,
     );
     await t.tap(find.text('Clasificación'));
@@ -1751,6 +1853,70 @@ void main() {
       ),
       findsOneWidget,
     );
+
+    // MCL-001 completo (#3957): al editar salen TODAS las fichas de la web. Este cliente es PROVISIONAL (N-…, el
+    // servidor todavía no lo conoce): no se pide su ficha, pero la ubicación se elige con los catálogos del servidor.
+    t
+        .state<ScaffoldMessengerState>(find.byType(ScaffoldMessenger).first)
+        .clearSnackBars();
+    await t.pump(const Duration(milliseconds: 500));
+    pasosGet.clear();
+    await t.tap(find.text('Editar cliente'));
+    await t.pump();
+    Future<void> redCliente() async {
+      for (var i = 0; i < 8; i++) {
+        await t.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 30)),
+        );
+        await t.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    await redCliente();
+    expect(find.text('MCL-001'), findsOneWidget);
+    expect(pasosGet, isNot(contains('cliente_datos_obtener.php')));
+    expect(pasosGet, contains('provincias.php'));
+    final cuerpoCliente = find
+        .descendant(of: find.byType(Dialog), matching: find.byType(Scrollable))
+        .first;
+    await t.scrollUntilVisible(
+      find.text('Comisiones'),
+      200,
+      scrollable: cuerpoCliente,
+    );
+    for (final f in ['Ubicación', 'Contrato', 'Comisiones']) {
+      expect(find.text(f), findsOneWidget, reason: 'ficha $f');
+    }
+    await t.tap(find.text('Ubicación'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 400));
+    await t.ensureVisible(find.byKey(const ValueKey('mcl001-provincia-2-')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('mcl001-provincia-2-')));
+    await t.pumpAndSettle();
+    await t.tap(find.text('San José').last);
+    await t.pump();
+    await redCliente();
+    await t.ensureVisible(find.byKey(const ValueKey('mcl001-canton-2-')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('mcl001-canton-2-')));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Escazú').last);
+    await t.pump();
+    await redCliente();
+    await t.ensureVisible(find.byKey(const ValueKey('mcl001-distrito-2-')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('mcl001-distrito-2-')));
+    await t.pumpAndSettle();
+    await t.tap(find.text('San Rafael').last);
+    await t.pump();
+    await redCliente();
+    expect(find.text('San Rafael'), findsOneWidget);
+    expect(find.byKey(const ValueKey('mcl001-barrio-1-')), findsOneWidget);
+    await foto(t, '52c-factumovil-cliente-ubicacion');
+    await t.tap(find.byKey(const Key('mcl001-cancelar')));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 500));
 
     // Editar línea › «Editar precio en artículos» (MFM-PREC): solo aparece si cambió el precio oficial; lleva ese
     // precio al catálogo del servidor (articulo_precio_paso.php → los archivos de la web) y la copia del equipo.
@@ -1979,7 +2145,10 @@ void main() {
       find.text('Impresora'),
       200,
       scrollable: find
-          .descendant(of: find.byType(Drawer), matching: find.byType(Scrollable))
+          .descendant(
+            of: find.byType(Drawer),
+            matching: find.byType(Scrollable),
+          )
           .first,
     );
     await t.pump(const Duration(milliseconds: 300));
@@ -2055,7 +2224,10 @@ void main() {
       find.text('Usar puntos'),
       200,
       scrollable: find
-          .descendant(of: find.byType(Drawer), matching: find.byType(Scrollable))
+          .descendant(
+            of: find.byType(Drawer),
+            matching: find.byType(Scrollable),
+          )
           .first,
     );
     await t.tap(find.text('Usar puntos'));

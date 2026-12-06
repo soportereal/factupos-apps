@@ -39,6 +39,15 @@ class Cajeros {
     );
   }
 
+  /// Todos los usuarios, código → nombre (agente de ventas en MCL-001, #3957).
+  Map<String, String> todos() => {
+    for (final u in _usuarios)
+      if (_t(u['usuario']).isNotEmpty)
+        _t(u['usuario']): _t(u['nombre']).isEmpty
+            ? _t(u['usuario'])
+            : _t(u['nombre']),
+  };
+
   /// Los que pueden entrar (tienen clave y el permiso), por nombre: la gente no se sabe su código.
   List<Cajero> conPermiso([String? permisoPedido]) {
     final permiso = permisoPedido ?? permisoFacturar;

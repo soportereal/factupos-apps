@@ -3147,6 +3147,8 @@ class _EstadoCaja extends State<PantallaCaja> {
       },
       monedas: _monedas,
       guardar: (v) => _clientes.crear(v, widget.cajero.usuario),
+      servidor: _servidorGet,
+      agentes: widget.cajeros.todos(),
       movil: sabor.esMovil,
       consultarCedula: _consultarCedula,
       existente: _clientes.porCedula,
@@ -3184,6 +3186,28 @@ class _EstadoCaja extends State<PantallaCaja> {
     }
   }
 
+  /// GET al servidor con la llave (MCL-001 completo, #3957). null = sin red.
+  Future<Map<String, dynamic>?> _servidorGet(
+    String ruta,
+    Map<String, String> q,
+  ) async {
+    final con = Conexion(
+      llave: widget.config.llave,
+      cajero: widget.cajero.usuario,
+    );
+    try {
+      return await con.get(
+        ruta,
+        query: q,
+        espera: const Duration(seconds: 10),
+      );
+    } catch (_) {
+      return null;
+    } finally {
+      con.cerrar();
+    }
+  }
+
   Future<void> _clienteEditar() async {
     final cod = '${doc.cliente['codigo'] ?? ''}';
     final original = widget.datos.cliente(cod) ?? doc.cliente;
@@ -3207,6 +3231,8 @@ class _EstadoCaja extends State<PantallaCaja> {
       original: {...original, if (act.isNotEmpty) 'actividad': act},
       monedas: _monedas,
       guardar: (v) => _clientes.editar(cod, v, widget.cajero.usuario),
+      servidor: _servidorGet,
+      agentes: widget.cajeros.todos(),
       movil: sabor.esMovil,
     );
     if (c != null) {
