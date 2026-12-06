@@ -1634,7 +1634,7 @@ void main() {
     await t.tap(find.byKey(const Key('ver-bodega')));
     await t.pump();
     await foto(t, '51-factumovil-mostrar-en-lineas');
-    await t.tapAt(const Offset(20, 300)); // cierra el menú
+    await t.tap(find.byKey(const Key('opciones-cerrar'))); // cierra Opciones
     await t.pump();
     await t.pump(const Duration(seconds: 1));
     expect(find.textContaining(RegExp(r'^B\d')), findsNothing);
@@ -1985,13 +1985,15 @@ void main() {
         headers: {'content-type': 'application/json; charset=utf-8'},
       );
     });
-    t.state<ScaffoldState>(find.byType(Scaffold).first).openEndDrawer();
+    await t.tap(find.byIcon(Icons.more_vert).first);
     await t.pump();
     await t.pump(const Duration(milliseconds: 600));
     await t.scrollUntilVisible(
       find.text('Usar puntos'),
       200,
-      scrollable: find.byType(Scrollable).last,
+      scrollable: find
+          .descendant(of: find.byType(Drawer), matching: find.byType(Scrollable))
+          .first,
     );
     await t.tap(find.text('Usar puntos'));
     await t.pump();

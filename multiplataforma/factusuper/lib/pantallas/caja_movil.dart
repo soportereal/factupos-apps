@@ -19,7 +19,6 @@ extension _VistaMovil on _EstadoCaja {
     return Scaffold(
       key: _andamio,
       backgroundColor: _Fm.fondo,
-      endDrawer: _opciones(),
       body: SafeArea(
         bottom: false,
         child: Column(
@@ -403,7 +402,7 @@ extension _VistaMovil on _EstadoCaja {
             const Color(0xFFFDEEF0),
             const Color(0xFFF0A3B3),
             const Color(0xFFE11D48),
-            () => _andamio.currentState?.openEndDrawer(),
+            _abrirOpciones,
             chico: true,
           ),
         ],
