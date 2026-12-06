@@ -1720,6 +1720,19 @@ void main() {
     expect(find.text('4752.0'), findsOneWidget); // la actividad predeterminada
     expect(find.text('02 - Cédula Jurídica'), findsOneWidget);
     await foto(t, '52-factumovil-nuevo-cliente');
+    // Fichas como la web: Esencial abierta, Contacto · Clasificación · Crédito cerradas (se abren al tocarlas).
+    await t.scrollUntilVisible(
+      find.text('Crédito').last,
+      200,
+      scrollable: find
+          .descendant(of: find.byType(Dialog), matching: find.byType(Scrollable))
+          .first,
+    );
+    await t.tap(find.text('Clasificación'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 400));
+    expect(find.text('Exento de IVA'), findsOneWidget);
+    await foto(t, '52b-factumovil-cliente-fichas');
     await t.scrollUntilVisible(
       find.text('Crear cliente'),
       150,

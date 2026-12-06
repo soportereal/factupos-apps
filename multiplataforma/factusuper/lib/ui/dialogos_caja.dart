@@ -1164,24 +1164,66 @@ Future<Map<String, dynamic>?> dialogoClienteEditar(
             onChanged: (v) => moneda = v ?? 'CRC',
           ),
         );
+        Widget marca(String k, String t) => Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Checkbox(
+              value: checks[k],
+              onChanged: (v) => set(() => checks[k] = v ?? false),
+            ),
+            Text(t),
+          ],
+        );
         final marcas = Wrap(
           spacing: 20,
           children: [
-            for (final (k, t) in const [
-              ('exento', 'Exento de IVA'),
-              ('no_forzar_credito', 'No forzar crédito'),
-            ])
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Checkbox(
-                    value: checks[k],
-                    onChanged: (v) => set(() => checks[k] = v ?? false),
-                  ),
-                  Text(t),
-                ],
-              ),
+            marca('exento', 'Exento de IVA'),
+            marca('no_forzar_credito', 'No forzar crédito'),
           ],
+        );
+        // MCL-001 en el celular: FICHAS como la web (Esencial · Contacto · Clasificación · Crédito), dueño 6-dic:
+        // «no salen sus fichas, los grupos». Cada una se pliega; Esencial abre abierta.
+        Widget ficha(
+          IconData ico,
+          String titulo,
+          List<Widget> hijos, {
+          bool abierta = false,
+          Color color = Marca.azul,
+        }) => Container(
+          margin: const EdgeInsets.only(bottom: 10),
+          decoration: BoxDecoration(
+            border: Border.all(color: Marca.borde),
+            borderRadius: BorderRadius.circular(6),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Theme(
+            data: Theme.of(ctx).copyWith(dividerColor: Colors.transparent),
+            child: ExpansionTile(
+              key: ValueKey('mcl001-$titulo'),
+              initiallyExpanded: abierta,
+              backgroundColor: Colors.white,
+              collapsedBackgroundColor: const Color(0xFFF3F6FA),
+              tilePadding: const EdgeInsets.symmetric(horizontal: 10),
+              childrenPadding: const EdgeInsets.fromLTRB(10, 4, 10, 4),
+              leading: Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: color,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Icon(ico, color: Colors.white, size: 20),
+              ),
+              title: Text(
+                titulo,
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+              children: [
+                for (final w in hijos)
+                  Padding(padding: const EdgeInsets.only(bottom: 12), child: w),
+              ],
+            ),
+          ),
         );
         // Lo que se pide siempre (la pestaña «Esencial» de MCL-001).
         final principales = <Widget>[
@@ -1262,24 +1304,28 @@ Future<Map<String, dynamic>?> dialogoClienteEditar(
               Text(nota, style: const TextStyle(color: Marca.tintaSuave)),
               const SizedBox(height: 14),
               if (movil) ...[
-                for (final w in principales)
-                  Padding(padding: const EdgeInsets.only(bottom: 12), child: w),
-                ExpansionTile(
-                  tilePadding: EdgeInsets.zero,
-                  title: const Text('Más datos'),
-                  subtitle: const Text(
-                    'Contacto, precio, descuento y crédito',
-                    style: TextStyle(color: Marca.tintaSuave),
-                  ),
-                  children: [
-                    for (final w in otros)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 12),
-                        child: w,
-                      ),
-                    marcas,
-                  ],
+                // Como la web: Esencial SIEMPRE abierta; las demás cerradas, se abren al tocarlas (dueño 6-dic).
+                ficha(
+                  Icons.person_outline,
+                  'Esencial',
+                  principales,
+                  abierta: true,
+                  color: const Color(0xFF3B82F6),
                 ),
+                ficha(
+                  Icons.phone_outlined,
+                  'Contacto',
+                  otros.sublist(0, 3),
+                  color: const Color(0xFF14B8A6),
+                ),
+                ficha(Icons.sell_outlined, 'Clasificación', [
+                  ...otros.sublist(3, 6),
+                  marca('exento', 'Exento de IVA'),
+                ], color: const Color(0xFF8B5CF6)),
+                ficha(Icons.credit_card, 'Crédito', [
+                  ...otros.sublist(6),
+                  marca('no_forzar_credito', 'No forzar crédito'),
+                ], color: const Color(0xFFF59E0B)),
               ] else ...[
                 Wrap(
                   spacing: 14,
@@ -1316,11 +1362,56 @@ Future<Map<String, dynamic>?> dialogoClienteEditar(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
-                      child: cabeza,
+                    // Encabezado azul con la X, como la web.
+                    Container(
+                      padding: const EdgeInsets.fromLTRB(16, 6, 6, 6),
+                      color: Marca.azul,
+                      child: Row(
+                        children: [
+                          Icon(
+                            esNuevo ? Icons.person_add_alt_1 : Icons.person,
+                            color: Colors.white,
+                          ),
+                          const SizedBox(width: 10),
+                          Flexible(
+                            child: Text(
+                              titulo,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 17,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0x33FFFFFF),
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: const Text(
+                              'MCL-001',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 10,
+                              ),
+                            ),
+                          ),
+                          const Spacer(),
+                          IconButton(
+                            tooltip: 'Cerrar',
+                            onPressed: cancelar,
+                            icon: const Icon(Icons.close, color: Colors.white),
+                          ),
+                        ],
+                      ),
                     ),
-                    const Divider(height: 1),
                     Expanded(
                       child: Padding(
                         padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
