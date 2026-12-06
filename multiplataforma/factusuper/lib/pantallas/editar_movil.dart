@@ -229,6 +229,29 @@ class _EstadoEditorLineaMovil extends State<_EditorLineaMovil> {
 
   // La etiqueta va DENTRO del campo (arriba), no al lado: con la letra grande del teléfono el número no cabía y se
   // cortaba («1398.:») — fotos del dueño 6-dic.
+  static OutlineInputBorder _borde([Color c = _Fm.borde, double w = 1]) =>
+      OutlineInputBorder(
+        borderRadius: const BorderRadius.all(Radius.circular(3)),
+        borderSide: BorderSide(color: c, width: w),
+      );
+
+  /// Decoración cuadrada y baja para todos los campos del editor (el tema pisaba el borde con radio grande).
+  static InputDecoration _deco({String? etiqueta, String? pista}) =>
+      InputDecoration(
+        isDense: true,
+        contentPadding: const EdgeInsets.fromLTRB(10, 9, 10, 7),
+        border: _borde(),
+        enabledBorder: _borde(),
+        disabledBorder: _borde(const Color(0xFFE5E7EB)),
+        focusedBorder: _borde(_Fm.acento, 1.6),
+        hintText: pista,
+        labelText: etiqueta,
+        floatingLabelBehavior: etiqueta == null
+            ? null
+            : FloatingLabelBehavior.always,
+        counterText: '',
+      );
+
   Widget _campo(
     TextEditingController c, {
     String? pista,
@@ -240,19 +263,8 @@ class _EstadoEditorLineaMovil extends State<_EditorLineaMovil> {
     enabled: activo,
     textAlign: TextAlign.right,
     keyboardType: const TextInputType.numberWithOptions(decimal: true),
-    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: color),
-    decoration: InputDecoration(
-      isDense: true,
-      contentPadding: const EdgeInsets.fromLTRB(10, 12, 10, 10),
-      border: const OutlineInputBorder(
-        borderRadius: BorderRadius.all(Radius.circular(3)),
-      ),
-      hintText: pista,
-      labelText: etiqueta,
-      floatingLabelBehavior: etiqueta == null
-          ? null
-          : FloatingLabelBehavior.always,
-    ),
+    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: color),
+    decoration: _deco(etiqueta: etiqueta, pista: pista),
     onChanged: (_) => _escribio(c),
     onTap: () =>
         c.selection = TextSelection(baseOffset: 0, extentOffset: c.text.length),
@@ -288,20 +300,13 @@ class _EstadoEditorLineaMovil extends State<_EditorLineaMovil> {
 
   /// Combo compacto con su etiqueta arriba (Bodega, Tarifa IVA).
   Widget _combo<T>(String etiqueta, Widget combo) => InputDecorator(
-    decoration: InputDecoration(
-      labelText: etiqueta,
-      isDense: true,
-      floatingLabelBehavior: FloatingLabelBehavior.always,
-      contentPadding: const EdgeInsets.fromLTRB(10, 8, 4, 4),
-      border: const OutlineInputBorder(
-        borderRadius: BorderRadius.all(Radius.circular(3)),
-      ),
-    ),
+    decoration: _deco(etiqueta: etiqueta)
+        .copyWith(contentPadding: const EdgeInsets.fromLTRB(10, 7, 4, 3)),
     child: combo,
   );
 
   Widget _cabeza() => Container(
-    padding: const EdgeInsets.fromLTRB(14, 10, 8, 12),
+    padding: const EdgeInsets.fromLTRB(12, 6, 6, 6),
     decoration: const BoxDecoration(
       gradient: LinearGradient(colors: [_Fm.navy1, _Fm.navy2]),
     ),
@@ -322,30 +327,35 @@ class _EstadoEditorLineaMovil extends State<_EditorLineaMovil> {
                   ),
                 ],
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: 3),
               Text(
                 l.nombre.toUpperCase(),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
                   color: Colors.white,
-                  fontSize: 17,
+                  fontSize: 16,
                   fontWeight: FontWeight.w800,
                 ),
               ),
-              const SizedBox(height: 4),
               Wrap(
                 spacing: 12,
                 children: [
                   if (l.cabys.isNotEmpty)
                     Text(
                       'CABYS ${l.cabys}',
-                      style: const TextStyle(color: Colors.white70),
+                      style: const TextStyle(
+                        color: Colors.white70,
+                        fontSize: 12,
+                      ),
                     ),
                   if (l.actividad.isNotEmpty)
                     Text(
                       'Act. ${l.actividad}',
-                      style: const TextStyle(color: Colors.white70),
+                      style: const TextStyle(
+                        color: Colors.white70,
+                        fontSize: 12,
+                      ),
                     ),
                 ],
               ),
@@ -544,7 +554,7 @@ class _EstadoEditorLineaMovil extends State<_EditorLineaMovil> {
         children: [
           celda('Subtotal', v.subtotal3),
           celda('IVA', v.iva),
-          celda('Total neto CRC', v.total, fuerte: true),
+          celda('Total neto', v.total, fuerte: true),
         ],
       ),
     );
@@ -562,7 +572,7 @@ class _EstadoEditorLineaMovil extends State<_EditorLineaMovil> {
             _cabeza(),
             Expanded(
               child: ListView(
-                padding: const EdgeInsets.only(bottom: 12),
+                padding: const EdgeInsets.only(bottom: 6),
                 children: [
                   if (doc.datos.bodegas.isNotEmpty ||
                       doc.datos.tarifasIva.isNotEmpty)
@@ -670,16 +680,10 @@ class _EstadoEditorLineaMovil extends State<_EditorLineaMovil> {
                       minLines: 1,
                       maxLines: 3,
                       textCapitalization: TextCapitalization.sentences,
-                      decoration: const InputDecoration(
-                        isDense: true,
-                        labelText: 'Detalle / Serie',
-                        hintText: 'Detalle adicional del artículo...',
-                        floatingLabelBehavior: FloatingLabelBehavior.always,
-                        contentPadding: EdgeInsets.fromLTRB(10, 12, 10, 10),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.all(Radius.circular(3)),
-                        ),
-                        counterText: '',
+                      style: const TextStyle(fontSize: 15),
+                      decoration: _deco(
+                        etiqueta: 'Detalle / Serie',
+                        pista: 'Detalle adicional del artículo...',
                       ),
                     ),
                   ),
@@ -696,7 +700,7 @@ class _EstadoEditorLineaMovil extends State<_EditorLineaMovil> {
               ),
             ),
             Container(
-              padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+              padding: const EdgeInsets.fromLTRB(6, 4, 6, 4),
               decoration: const BoxDecoration(
                 color: Colors.white,
                 border: Border(top: BorderSide(color: _Fm.borde)),
@@ -707,32 +711,41 @@ class _EstadoEditorLineaMovil extends State<_EditorLineaMovil> {
                     flex: 2,
                     child: OutlinedButton(
                       style: OutlinedButton.styleFrom(
-                        minimumSize: const Size.fromHeight(46),
+                        minimumSize: const Size.fromHeight(38),
+                        padding: const EdgeInsets.symmetric(vertical: 6),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        visualDensity: VisualDensity.compact,
                         shape: const RoundedRectangleBorder(
                           borderRadius: BorderRadius.all(Radius.circular(3)),
                         ),
                       ),
                       onPressed: () => Navigator.pop(context),
-                      child: const Text('Cancelar'),
+                      child: const Text(
+                        'Cancelar',
+                        style: TextStyle(fontSize: 15),
+                      ),
                     ),
                   ),
-                  const SizedBox(width: 10),
+                  const SizedBox(width: 8),
                   Expanded(
                     flex: 3,
                     child: FilledButton.icon(
                       style: FilledButton.styleFrom(
                         backgroundColor: const Color(0xFF4CAF7A),
-                        minimumSize: const Size.fromHeight(46),
+                        minimumSize: const Size.fromHeight(38),
+                        padding: const EdgeInsets.symmetric(vertical: 6),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        visualDensity: VisualDensity.compact,
                         shape: const RoundedRectangleBorder(
                           borderRadius: BorderRadius.all(Radius.circular(3)),
                         ),
                       ),
                       onPressed: _guardar,
-                      icon: const Icon(Icons.check),
+                      icon: const Icon(Icons.check, size: 18),
                       label: const Text(
                         'Guardar',
                         style: TextStyle(
-                          fontSize: 17,
+                          fontSize: 15,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
