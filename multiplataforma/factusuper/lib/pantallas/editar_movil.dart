@@ -258,39 +258,6 @@ class _EstadoEditorLineaMovil extends State<_EditorLineaMovil> {
         c.selection = TextSelection(baseOffset: 0, extentOffset: c.text.length),
   );
 
-  Widget _titulo(IconData ico, String t, Color color, [String extra = '']) =>
-      Padding(
-        padding: const EdgeInsets.only(bottom: 6),
-        child: Row(
-          children: [
-            Icon(ico, size: 18, color: color),
-            const SizedBox(width: 6),
-            Text(
-              t,
-              style: TextStyle(
-                fontWeight: FontWeight.w700,
-                fontSize: 15,
-                color: color,
-              ),
-            ),
-            if (extra.isNotEmpty) ...[
-              const SizedBox(width: 6),
-              Flexible(
-                child: Text(
-                  extra,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontStyle: FontStyle.italic,
-                    fontSize: 12,
-                    color: _Fm.suave,
-                  ),
-                ),
-              ),
-            ],
-          ],
-        ),
-      );
-
   Widget _parSinCon(
     TextEditingController sin,
     TextEditingController con, {
@@ -587,7 +554,6 @@ class _EstadoEditorLineaMovil extends State<_EditorLineaMovil> {
   Widget build(BuildContext context) {
     final edita = doc.tienePermiso('024'), descuenta = doc.tienePermiso('004');
     final frac = l.fraccionable != 0;
-    const ambar = Color(0xFFB45309);
     return Scaffold(
       backgroundColor: _Fm.fondo,
       body: SafeArea(
