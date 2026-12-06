@@ -216,12 +216,13 @@ class _EstadoEditorLineaMovil extends State<_EditorLineaMovil> {
   // ── piezas ──
   Widget _caja(Widget hijo, {Color borde = _Fm.borde, Color? fondo}) =>
       Container(
-        margin: const EdgeInsets.fromLTRB(10, 8, 10, 0),
-        padding: const EdgeInsets.all(10),
+        // Compacta y cuadrada (dueño 6-dic: «aprovechá mejor el espacio», «fichas cuadradas»).
+        margin: const EdgeInsets.fromLTRB(6, 6, 6, 0),
+        padding: const EdgeInsets.all(8),
         decoration: BoxDecoration(
           color: fondo ?? Colors.white,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: borde, width: 1.4),
+          borderRadius: BorderRadius.circular(3),
+          border: Border.all(color: borde, width: 1.2),
         ),
         child: hijo,
       );
@@ -239,9 +240,13 @@ class _EstadoEditorLineaMovil extends State<_EditorLineaMovil> {
     enabled: activo,
     textAlign: TextAlign.right,
     keyboardType: const TextInputType.numberWithOptions(decimal: true),
-    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: color),
+    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: color),
     decoration: InputDecoration(
       isDense: true,
+      contentPadding: const EdgeInsets.fromLTRB(10, 12, 10, 10),
+      border: const OutlineInputBorder(
+        borderRadius: BorderRadius.all(Radius.circular(3)),
+      ),
       hintText: pista,
       labelText: etiqueta,
       floatingLabelBehavior: etiqueta == null
@@ -289,18 +294,43 @@ class _EstadoEditorLineaMovil extends State<_EditorLineaMovil> {
   Widget _parSinCon(
     TextEditingController sin,
     TextEditingController con, {
+    String que = '',
     bool activo = true,
     Color color = _Fm.tinta,
   }) => Row(
     children: [
       Expanded(
-        child: _campo(sin, etiqueta: 'Sin IVA', activo: activo, color: color),
+        child: _campo(
+          sin,
+          etiqueta: '$que sin IVA'.trim(),
+          activo: activo,
+          color: color,
+        ),
       ),
-      const SizedBox(width: 10),
+      const SizedBox(width: 8),
       Expanded(
-        child: _campo(con, etiqueta: 'Con IVA', activo: activo, color: color),
+        child: _campo(
+          con,
+          etiqueta: '$que con IVA'.trim(),
+          activo: activo,
+          color: color,
+        ),
       ),
     ],
+  );
+
+  /// Combo compacto con su etiqueta arriba (Bodega, Tarifa IVA).
+  Widget _combo<T>(String etiqueta, Widget combo) => InputDecorator(
+    decoration: InputDecoration(
+      labelText: etiqueta,
+      isDense: true,
+      floatingLabelBehavior: FloatingLabelBehavior.always,
+      contentPadding: const EdgeInsets.fromLTRB(10, 8, 4, 4),
+      border: const OutlineInputBorder(
+        borderRadius: BorderRadius.all(Radius.circular(3)),
+      ),
+    ),
+    child: combo,
   );
 
   Widget _cabeza() => Container(
@@ -366,15 +396,19 @@ class _EstadoEditorLineaMovil extends State<_EditorLineaMovil> {
     ),
   );
 
-  Widget _bodega() {
+  /// Bodega y Tarifa IVA en UNA ficha, lado a lado (antes dos fichas con mucho aire).
+  Widget _bodegaIva() {
     final bodegas = doc.datos.bodegas;
     final codigos = [for (final b in bodegas) '${b['codigo'] ?? ''}'];
     final atada = doc.datos.bodegaAtadaEstacion;
+    final tarifas = doc.datos.tarifasIva;
+    final codTarifa = tarifa == null ? l.codigoTarifa : '${tarifa!['codigo']}';
     final estilo = Theme.of(context).textTheme.bodyMedium!
-        .copyWith(fontSize: 16, color: _Fm.tinta);
-    final d = DropdownButton<String>(
+        .copyWith(fontSize: 15, color: _Fm.tinta);
+    final bod = DropdownButton<String>(
       value: codigos.contains(bodega) ? bodega : null,
       isExpanded: true,
+      isDense: true,
       style: estilo,
       underline: const SizedBox(),
       items: [
@@ -389,45 +423,77 @@ class _EstadoEditorLineaMovil extends State<_EditorLineaMovil> {
       ],
       onChanged: atada ? null : (v) => setState(() => bodega = v ?? bodega),
     );
+    final iva = DropdownButton<String>(
+      value: tarifas.any((t) => '${t['codigo']}' == codTarifa)
+          ? codTarifa
+          : null,
+      isExpanded: true,
+      isDense: true,
+      style: estilo,
+      underline: const SizedBox(),
+      selectedItemBuilder: (_) => [
+        for (final t in tarifas)
+          Text(
+            '${t['codigo']} · ${fmt(((t['porcentaje'] as num?) ?? 0).toDouble(), 0)}%',
+            overflow: TextOverflow.ellipsis,
+          ),
+      ],
+      items: [
+        for (final t in tarifas)
+          DropdownMenuItem(
+            value: '${t['codigo']}',
+            child: Text(
+              '${t['codigo']} - ${t['nombre'] ?? ''}',
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+      ],
+      onChanged: (v) => setState(() {
+        tarifa = tarifas.firstWhere((t) => '${t['codigo']}' == v);
+        _pintar();
+      }),
+    );
     return _caja(
       Row(
         children: [
-          const SizedBox(
-            width: 90,
-            child: Text('Bodega', style: TextStyle(color: _Fm.suave)),
-          ),
-          Expanded(
-            child: atada
-                ? Tooltip(message: 'Atada a la estación (251)', child: d)
-                : d,
-          ),
+          if (bodegas.isNotEmpty)
+            Expanded(
+              flex: 3,
+              child: _combo(
+                'Bodega',
+                atada
+                    ? Tooltip(message: 'Atada a la estación (251)', child: bod)
+                    : bod,
+              ),
+            ),
+          if (bodegas.isNotEmpty && tarifas.isNotEmpty)
+            const SizedBox(width: 8),
+          if (tarifas.isNotEmpty)
+            Expanded(flex: 2, child: _combo('Tarifa IVA', iva)),
         ],
       ),
     );
   }
 
+  /// Tipo de precio P1…Pn (sin título: los botones lo dicen).
   Widget _precios() {
     final niveles = {...doc.datos.nivelesPrecio, l.nivel}.toList()..sort();
     final puede = doc.tienePermiso('034');
-    final tarifas = doc.datos.tarifasIva;
-    final codTarifa = tarifa == null ? l.codigoTarifa : '${tarifa!['codigo']}';
-    final estilo = Theme.of(context).textTheme.bodyMedium!
-        .copyWith(fontSize: 16, color: _Fm.tinta);
     Widget boton(int n) {
       final p = doc.precioPara(l.codigo, n);
       final tiene = p != null && p.$2 == n;
       final activo = n == l.nivel;
       final b = Material(
         color: activo ? _Fm.acento : Colors.white,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(3),
         child: InkWell(
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(3),
           onTap: puede && tiene && !activo ? () => _nivel(n) : null,
           child: Container(
-            constraints: const BoxConstraints(minHeight: 50),
+            constraints: const BoxConstraints(minHeight: 42),
             padding: const EdgeInsets.symmetric(vertical: 4),
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(3),
               border: Border.all(color: activo ? _Fm.acento : _Fm.borde),
             ),
             child: Column(
@@ -461,52 +527,11 @@ class _EstadoEditorLineaMovil extends State<_EditorLineaMovil> {
     }
 
     return _caja(
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      Row(
         children: [
-          _titulo(Icons.format_list_numbered, 'Tipo de precio', _Fm.navy1),
-          Row(
-            children: [
-              for (final n in niveles) ...[
-                Expanded(child: boton(n)),
-                if (n != niveles.last) const SizedBox(width: 5),
-              ],
-            ],
-          ),
-          if (tarifas.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                const SizedBox(
-                  width: 90,
-                  child: Text('Tarifa IVA', style: TextStyle(color: _Fm.suave)),
-                ),
-                Expanded(
-                  child: DropdownButton<String>(
-                    value: tarifas.any((t) => '${t['codigo']}' == codTarifa)
-                        ? codTarifa
-                        : null,
-                    isExpanded: true,
-                    style: estilo,
-                    underline: const SizedBox(),
-                    items: [
-                      for (final t in tarifas)
-                        DropdownMenuItem(
-                          value: '${t['codigo']}',
-                          child: Text(
-                            '${t['codigo']} - ${t['nombre'] ?? ''}',
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                    ],
-                    onChanged: (v) => setState(() {
-                      tarifa = tarifas.firstWhere((t) => '${t['codigo']}' == v);
-                      _pintar();
-                    }),
-                  ),
-                ),
-              ],
-            ),
+          for (final n in niveles) ...[
+            Expanded(child: boton(n)),
+            if (n != niveles.last) const SizedBox(width: 5),
           ],
         ],
       ),
@@ -518,10 +543,10 @@ class _EstadoEditorLineaMovil extends State<_EditorLineaMovil> {
     Widget celda(String t, double n, {bool fuerte = false}) => Expanded(
       child: Container(
         margin: const EdgeInsets.only(right: 6),
-        padding: const EdgeInsets.all(8),
+        padding: const EdgeInsets.fromLTRB(8, 5, 8, 5),
         decoration: BoxDecoration(
           color: fuerte ? _Fm.navy1 : const Color(0xFFF3F6FA),
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(3),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.end,
@@ -548,17 +573,11 @@ class _EstadoEditorLineaMovil extends State<_EditorLineaMovil> {
       ),
     );
     return _caja(
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      Row(
         children: [
-          _titulo(Icons.calculate_outlined, 'Totales', _Fm.navy1, 'CRC'),
-          Row(
-            children: [
-              celda('Subtotal', v.subtotal3),
-              celda('IVA', v.iva),
-              celda('Total neto', v.total, fuerte: true),
-            ],
-          ),
+          celda('Subtotal', v.subtotal3),
+          celda('IVA', v.iva),
+          celda('Total neto CRC', v.total, fuerte: true),
         ],
       ),
     );
@@ -579,25 +598,35 @@ class _EstadoEditorLineaMovil extends State<_EditorLineaMovil> {
               child: ListView(
                 padding: const EdgeInsets.only(bottom: 12),
                 children: [
-                  if (doc.datos.bodegas.isNotEmpty) _bodega(),
+                  if (doc.datos.bodegas.isNotEmpty ||
+                      doc.datos.tarifasIva.isNotEmpty)
+                    _bodegaIva(),
                   _precios(),
+                  // Precio OFICIAL y VIRTUAL en una ficha (cada campo dice cuál es).
                   _caja(
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        _titulo(
-                          Icons.verified,
-                          'Precio oficial',
-                          _Fm.acento,
-                          edita ? '' : 'cambiarlo pide permiso 024',
+                        _parSinCon(
+                          oficialSin,
+                          oficialCon,
+                          que: 'Oficial',
+                          color: _Fm.acento,
                         ),
-                        _parSinCon(oficialSin, oficialCon, color: _Fm.acento),
+                        if (!edita)
+                          const Padding(
+                            padding: EdgeInsets.only(top: 2),
+                            child: Text(
+                              'Cambiar el precio oficial pide permiso 024',
+                              style: TextStyle(fontSize: 11, color: _Fm.suave),
+                            ),
+                          ),
                         // Como la web: solo aparece si CAMBIÓ el precio (posiblemente ese siga siendo el precio).
                         if (widget.alCatalogo != null &&
                             precio > 0 &&
                             (precio - precioAlAbrir).abs() > 0.004)
                           Padding(
-                            padding: const EdgeInsets.only(top: 8),
+                            padding: const EdgeInsets.only(top: 6),
                             child: OutlinedButton.icon(
                               onPressed: () => widget.alCatalogo!(
                                 l.nivel > 0 ? l.nivel : 1,
@@ -607,6 +636,8 @@ class _EstadoEditorLineaMovil extends State<_EditorLineaMovil> {
                               label: const Text('Editar precio en artículos'),
                             ),
                           ),
+                        const SizedBox(height: 10),
+                        _parSinCon(virtualSin, virtualCon, que: 'Virtual'),
                       ],
                     ),
                     borde: const Color(0xFF7FA6E8),
@@ -615,89 +646,75 @@ class _EstadoEditorLineaMovil extends State<_EditorLineaMovil> {
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        _titulo(
-                          Icons.sell_outlined,
-                          'Precio virtual',
-                          ambar,
-                          'para llegar a un descuento',
-                        ),
-                        _parSinCon(virtualSin, virtualCon),
-                      ],
-                    ),
-                    borde: const Color(0xFFF2D3A8),
-                    fondo: const Color(0xFFFFFBF5),
-                  ),
-                  _caja(
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        _titulo(
-                          Icons.percent,
-                          'Descuento',
-                          ambar,
-                          descuenta ? '' : 'pide permiso 004',
-                        ),
                         Row(
-                          crossAxisAlignment: CrossAxisAlignment.end,
                           children: [
                             _fmEtiqueta('REAL', Marca.rojo, Colors.white),
                             const SizedBox(width: 6),
-                            Expanded(child: _campo(pct, etiqueta: '%')),
-                            const SizedBox(width: 10),
-                            Expanded(child: _campo(monto, etiqueta: 'Monto')),
+                            Expanded(
+                              child: _campo(pct, etiqueta: '% descuento'),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: _campo(monto, etiqueta: 'Monto desc.'),
+                            ),
                           ],
                         ),
+                        if (!descuenta)
+                          const Padding(
+                            padding: EdgeInsets.only(top: 2),
+                            child: Text(
+                              'Descontar pide permiso 004',
+                              style: TextStyle(fontSize: 11, color: _Fm.suave),
+                            ),
+                          ),
                       ],
                     ),
                     borde: const Color(0xFFF2D3A8),
                     fondo: const Color(0xFFFFFBF5),
                   ),
-                  _caja(
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        _titulo(
-                          Icons.scale_outlined,
-                          'Cantidad por monto',
-                          frac ? _Fm.navy1 : _Fm.suave,
-                          'usa precio virtual',
-                        ),
-                        _campo(porMonto, pista: 'Monto con IVA', activo: frac),
-                        const SizedBox(height: 4),
-                        Text(
-                          frac ? 'Cantidad: ${fmt(cantidad, 3)}' : 'Solo fraccionados (kg/lt). Usa el precio virtual de la ficha de Descuento.',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: _Fm.suave,
+                  // Cantidad por monto: solo los fraccionados (kg/lt); en los demás no se usa y solo ocupaba lugar.
+                  if (frac)
+                    _caja(
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _campo(
+                            porMonto,
+                            etiqueta: 'Cantidad por monto (con IVA)',
+                            pista: 'Monto',
                           ),
-                        ),
-                      ],
+                          Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: Text(
+                              'Cantidad: ${fmt(cantidad, 3)} · usa el precio virtual',
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: _Fm.suave,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                    fondo: frac ? null : const Color(0xFFF5F7FA),
-                  ),
                   _caja(
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        _titulo(
-                          Icons.notes_outlined,
-                          'Detalle / Serie',
-                          _Fm.navy1,
+                    TextField(
+                      key: const Key('mfm-detalle'),
+                      controller: detalle,
+                      maxLength: 500,
+                      minLines: 1,
+                      maxLines: 3,
+                      textCapitalization: TextCapitalization.sentences,
+                      decoration: const InputDecoration(
+                        isDense: true,
+                        labelText: 'Detalle / Serie',
+                        hintText: 'Detalle adicional del artículo...',
+                        floatingLabelBehavior: FloatingLabelBehavior.always,
+                        contentPadding: EdgeInsets.fromLTRB(10, 12, 10, 10),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.all(Radius.circular(3)),
                         ),
-                        TextField(
-                          key: const Key('mfm-detalle'),
-                          controller: detalle,
-                          maxLength: 500,
-                          minLines: 1,
-                          maxLines: 3,
-                          textCapitalization: TextCapitalization.sentences,
-                          decoration: const InputDecoration(
-                            isDense: true,
-                            hintText: 'Detalle adicional del artículo...',
-                            counterText: '',
-                          ),
-                        ),
-                      ],
+                        counterText: '',
+                      ),
                     ),
                   ),
                   _totales(),
@@ -713,7 +730,7 @@ class _EstadoEditorLineaMovil extends State<_EditorLineaMovil> {
               ),
             ),
             Container(
-              padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+              padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
               decoration: const BoxDecoration(
                 color: Colors.white,
                 border: Border(top: BorderSide(color: _Fm.borde)),
@@ -724,7 +741,10 @@ class _EstadoEditorLineaMovil extends State<_EditorLineaMovil> {
                     flex: 2,
                     child: OutlinedButton(
                       style: OutlinedButton.styleFrom(
-                        minimumSize: const Size.fromHeight(50),
+                        minimumSize: const Size.fromHeight(46),
+                        shape: const RoundedRectangleBorder(
+                          borderRadius: BorderRadius.all(Radius.circular(3)),
+                        ),
                       ),
                       onPressed: () => Navigator.pop(context),
                       child: const Text('Cancelar'),
@@ -736,7 +756,10 @@ class _EstadoEditorLineaMovil extends State<_EditorLineaMovil> {
                     child: FilledButton.icon(
                       style: FilledButton.styleFrom(
                         backgroundColor: const Color(0xFF4CAF7A),
-                        minimumSize: const Size.fromHeight(50),
+                        minimumSize: const Size.fromHeight(46),
+                        shape: const RoundedRectangleBorder(
+                          borderRadius: BorderRadius.all(Radius.circular(3)),
+                        ),
                       ),
                       onPressed: _guardar,
                       icon: const Icon(Icons.check),

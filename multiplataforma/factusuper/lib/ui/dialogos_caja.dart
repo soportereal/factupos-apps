@@ -1247,81 +1247,137 @@ Future<Map<String, dynamic>?> dialogoClienteEditar(
           ),
         ];
 
-        return AlertDialog(
-          insetPadding: movil
-              ? const EdgeInsets.symmetric(horizontal: 8, vertical: 16)
-              : const EdgeInsets.symmetric(horizontal: 40, vertical: 24),
-          title: tituloDialogo(
-            titulo,
-            codigo: movil ? 'MCL-001' : 'MV-110',
-            icono: esNuevo
-                ? Icons.person_add_alt_1_outlined
-                : Icons.manage_accounts_outlined,
-          ),
-          content: SizedBox(
-            width: movil ? MediaQuery.sizeOf(context).width : 820,
-            child: SingleChildScrollView(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(nota, style: const TextStyle(color: Marca.tintaSuave)),
-                  const SizedBox(height: 14),
-                  if (movil) ...[
-                    for (final w in principales)
+        final cabeza = tituloDialogo(
+          titulo,
+          codigo: movil ? 'MCL-001' : 'MV-110',
+          icono: esNuevo
+              ? Icons.person_add_alt_1_outlined
+              : Icons.manage_accounts_outlined,
+        );
+        final cuerpo = SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(nota, style: const TextStyle(color: Marca.tintaSuave)),
+              const SizedBox(height: 14),
+              if (movil) ...[
+                for (final w in principales)
+                  Padding(padding: const EdgeInsets.only(bottom: 12), child: w),
+                ExpansionTile(
+                  tilePadding: EdgeInsets.zero,
+                  title: const Text('Más datos'),
+                  subtitle: const Text(
+                    'Contacto, precio, descuento y crédito',
+                    style: TextStyle(color: Marca.tintaSuave),
+                  ),
+                  children: [
+                    for (final w in otros)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 12),
                         child: w,
                       ),
-                    ExpansionTile(
-                      tilePadding: EdgeInsets.zero,
-                      title: const Text('Más datos'),
-                      subtitle: const Text(
-                        'Contacto, precio, descuento y crédito',
-                        style: TextStyle(color: Marca.tintaSuave),
-                      ),
-                      children: [
-                        for (final w in otros)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 12),
-                            child: w,
-                          ),
-                        marcas,
-                      ],
-                    ),
-                  ] else ...[
-                    Wrap(
-                      spacing: 14,
-                      runSpacing: 14,
-                      children: [...principales, ...otros],
-                    ),
-                    const SizedBox(height: 8),
                     marcas,
                   ],
-                  if (error.isNotEmpty)
+                ),
+              ] else ...[
+                Wrap(
+                  spacing: 14,
+                  runSpacing: 14,
+                  children: [...principales, ...otros],
+                ),
+                const SizedBox(height: 8),
+                marcas,
+              ],
+              if (error.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    error,
+                    style: const TextStyle(
+                      color: Marca.rojo,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        );
+        final cancelar = guardando ? null : () => Navigator.pop(ctx);
+        final etiqueta = Text(esNuevo ? 'Crear cliente' : 'Guardar');
+
+        // MCL-001 en el celular: PANTALLA COMPLETA (dueño, 6-dic: con el teclado abierto la ventana quedaba chica).
+        // Los botones van fijos abajo y suben con el teclado; los campos se desplazan en el medio.
+        if (movil) {
+          return Dialog.fullscreen(
+            child: Scaffold(
+              backgroundColor: Colors.white,
+              body: SafeArea(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
                     Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: Text(
-                        error,
-                        style: const TextStyle(
-                          color: Marca.rojo,
-                          fontWeight: FontWeight.w600,
-                        ),
+                      padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
+                      child: cabeza,
+                    ),
+                    const Divider(height: 1),
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                        child: cuerpo,
                       ),
                     ),
-                ],
+                    const Divider(height: 1),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton(
+                              key: const Key('mcl001-cancelar'),
+                              style: OutlinedButton.styleFrom(
+                                minimumSize: const Size.fromHeight(50),
+                              ),
+                              onPressed: cancelar,
+                              child: const Text('Cancelar'),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            flex: 2,
+                            child: FilledButton.icon(
+                              key: const Key('mcl001-guardar'),
+                              style: FilledButton.styleFrom(
+                                minimumSize: const Size.fromHeight(50),
+                              ),
+                              onPressed: guardando ? null : enviar,
+                              icon: const Icon(Icons.check),
+                              label: etiqueta,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
+          );
+        }
+
+        return AlertDialog(
+          insetPadding: const EdgeInsets.symmetric(
+            horizontal: 40,
+            vertical: 24,
           ),
+          title: cabeza,
+          content: SizedBox(width: 820, child: cuerpo),
           actions: [
-            TextButton(
-              onPressed: guardando ? null : () => Navigator.pop(ctx),
-              child: const Text('Cancelar'),
-            ),
+            TextButton(onPressed: cancelar, child: const Text('Cancelar')),
             FilledButton.icon(
               onPressed: guardando ? null : enviar,
               icon: const Icon(Icons.check),
-              label: Text(esNuevo ? 'Crear cliente' : 'Guardar'),
+              label: etiqueta,
             ),
           ],
         );

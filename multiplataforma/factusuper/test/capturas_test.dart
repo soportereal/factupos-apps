@@ -633,7 +633,7 @@ void main() {
       await t.scrollUntilVisible(
         find.byKey(const Key('mfm-detalle')),
         200,
-        scrollable: find.ancestor(of: find.text('Cantidad por monto'), matching: find.byType(Scrollable)).first,
+        scrollable: find.ancestor(of: find.text('REAL'), matching: find.byType(Scrollable)).first,
       );
       await t.pump();
       await t.enterText(find.byKey(const Key('mfm-detalle')), texto);
