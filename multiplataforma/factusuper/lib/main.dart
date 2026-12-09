@@ -15,6 +15,7 @@ import 'caja/cola.dart';
 import 'caja/datos_caja.dart';
 import 'datos/conexion.dart';
 import 'datos/descarga.dart';
+import 'datos/icono_escritorio.dart';
 import 'datos/almacen.dart';
 import 'pantallas/caja.dart';
 import 'pantallas/configuracion.dart';
@@ -30,6 +31,8 @@ Future<void> arrancar(Sabor s) async {
   final almacen = await Almacen.abrir();
   final cfg = await almacen.leerConfig();
   runApp(FactuSuperApp(almacen: almacen, config: cfg));
+  // #4287: ícono en el escritorio (Linux/Windows); si lo borraron, vuelve. En segundo plano, no frena nada.
+  asegurarIconoEscritorio();
 }
 
 class FactuSuperApp extends StatefulWidget {

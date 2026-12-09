@@ -42,8 +42,43 @@ cat > "$STAGE/DEBIAN/postinst" <<'POST'
 set -e
 command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache -q /usr/share/icons/hicolor || true
 command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database -q || true
+# #4287: acceso directo en el ESCRITORIO de cada usuario al instalar (antes solo quedaba en el menú).
+# Al ACTUALIZAR no se repone (si el usuario lo borró, lo respeta); de todas formas la app lo crea al abrir si falta.
+# Desde una versión anterior a la que trae esto (1.10.16) sí se pone: esos equipos nunca lo tuvieron.
+if [ "$1" = "configure" ] && { [ -z "$2" ] || dpkg --compare-versions "$2" lt 1.10.16; }; then
+  for home in /home/*; do
+    [ -d "$home" ] || continue
+    user=$(basename "$home")
+    id "$user" >/dev/null 2>&1 || continue
+    desk=""
+    if [ -f "$home/.config/user-dirs.dirs" ]; then
+      desk=$(sed -n 's/^XDG_DESKTOP_DIR="\(.*\)"/\1/p' "$home/.config/user-dirs.dirs" | sed "s|\$HOME|$home|")
+      [ "${desk%/}" = "$home" ] && desk=""
+    fi
+    [ -n "$desk" ] || { [ -d "$home/Escritorio" ] && desk="$home/Escritorio"; }
+    [ -n "$desk" ] || { [ -d "$home/Desktop" ] && desk="$home/Desktop"; }
+    [ -n "$desk" ] && [ -d "$desk" ] || continue
+    f="$desk/factupos-factusuper.desktop"
+    [ -e "$f" ] && continue
+    cp /usr/share/applications/factupos-factusuper.desktop "$f" || continue
+    chmod 755 "$f"
+    chown "$user": "$f" 2>/dev/null || true
+    uid=$(id -u "$user")
+    su -s /bin/sh "$user" -c "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus gio set '$f' metadata::trusted true" >/dev/null 2>&1 || true
+  done
+fi
 exit 0
 POST
+cat > "$STAGE/DEBIAN/postrm" <<'POSTRM'
+#!/bin/sh
+set -e
+# #4287: al desinstalar se quita el acceso del escritorio que puso el postinst (o la app).
+if [ "$1" = "remove" ] || [ "$1" = "purge" ]; then
+  rm -f /home/*/Escritorio/factupos-factusuper.desktop /home/*/Desktop/factupos-factusuper.desktop 2>/dev/null || true
+fi
+exit 0
+POSTRM
+chmod 755 "$STAGE/DEBIAN/postrm"
 chmod 755 "$STAGE/DEBIAN/postinst"
 chmod 755 "$STAGE"
 mkdir -p "$OUT"
