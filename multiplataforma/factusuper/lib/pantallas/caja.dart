@@ -2507,10 +2507,12 @@ class _EstadoCaja extends State<PantallaCaja> {
           separatorBuilder: (_, __) => const Divider(),
           itemBuilder: (_, i) {
             final a = _resultados[i];
-            final p = widget.datos
-                .precios('${a['codigo']}')
-                .where((x) => ((x['precio'] as num?) ?? 0) > 0)
-                .firstOrNull;
+            // #4287: el precio CON IVA, del mismo nivel y moneda con que la línea entraría a la venta
+            // (precioPara + nivelActual); cliente exento → sin IVA, igual que en agregar().
+            final p = doc.precioPara('${a['codigo']}', doc.nivelActual());
+            final iva = num.tryParse('${doc.cliente['exento'] ?? 0}') == 1
+                ? 0.0
+                : (num.tryParse('${a['tarifa_iva'] ?? 0}') ?? 0).toDouble();
             return ListTile(
               title: Text(
                 '${a['nombre']}',
@@ -2521,12 +2523,27 @@ class _EstadoCaja extends State<PantallaCaja> {
               ),
               trailing: p == null
                   ? null
-                  : Text(
-                      '₡${fmt((p['precio'] as num))}',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w600,
-                        color: Marca.tintaSuave,
-                      ),
+                  : Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(
+                          '₡${fmt(redondear(p.$1 * (1 + iva / 100), 2))}',
+                          key: Key('busqueda-precio-${a['codigo']}'),
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 15,
+                            color: Marca.tinta,
+                          ),
+                        ),
+                        Text(
+                          iva > 0 ? 'IVA ${fmt(iva, 0)} % incl.' : 'Sin IVA',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: Marca.tintaSuave,
+                          ),
+                        ),
+                      ],
                     ),
               onTap: () => _agregar(a),
             );

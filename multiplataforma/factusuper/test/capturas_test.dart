@@ -322,6 +322,15 @@ void main() {
     await t.testTextInput.receiveAction(TextInputAction.done);
     await t.pump(const Duration(milliseconds: 300));
     await foto(t, '5-busqueda');
+    // #4287: la búsqueda muestra el precio CON IVA (el de lista es pre / 1,13 → con IVA vuelve al de góndola).
+    expect(
+      t.widget<Text>(find.byKey(const Key('busqueda-precio-P100'))).data,
+      '₡2,150.00',
+    );
+    expect(
+      t.widget<Text>(find.byKey(const Key('busqueda-precio-P106'))).data,
+      '₡1,850.00',
+    );
     await t.sendKeyEvent(LogicalKeyboardKey.escape);
     await t.pump();
 
