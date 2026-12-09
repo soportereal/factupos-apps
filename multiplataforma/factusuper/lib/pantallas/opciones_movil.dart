@@ -4,6 +4,9 @@
 //     (regalía, tipo 03 de la web). Gris sin permiso 004. Aplica con las MISMAS reglas que la barra de marcadas
 //     (_descuentoLote: tope 023 y utilidad mínima 006 con clave de supervisor).
 //   · Tipo de precio (MFM-TPR): P1…Pn a TODAS las líneas (_nivelLote; permiso 034 y los de cada lista).
+//   · Bodega del documento (MFM-BOD, 9-dic, dueño «hacelos todos»): una bodega a TODAS las líneas (o a las marcadas) de
+//     una vez — la misma regla que cambiarla línea por línea: permiso 033 y nada si la bodega está atada a la estación
+//     (parámetro 251). La bodega de la estación se guarda como «vacía» (igual que MFM-EDIT).
 //   · Mostrar en líneas: Código · Descuento · Precio (P) · Bodega · IVA · Utilidad (064) · Existencias (`falta`, ver
 //     existencias_movil.dart). Se guarda en el equipo.
 part of 'caja.dart';
@@ -27,6 +30,7 @@ extension _OpcionesMovil on _EstadoCaja {
   void _fmVerCargar() {
     if (_fmVerCargado) return;
     _fmVerCargado = true;
+    _fmImagenesLeer(widget.almacen, widget.config.empresa);
     widget.almacen
         .leerTabla(widget.config.empresa, 'fm_ver')
         .then((v) {
@@ -83,6 +87,106 @@ extension _OpcionesMovil on _EstadoCaja {
           sw('falta', 'Existencias'),
         ],
       ),
+    );
+  }
+
+  // ═══ Bodega a todo el documento (MFM-BOD) ═══
+  Future<void> _fmBodegaTodas() async {
+    if (doc.lineas.isEmpty) return _aviso('No hay líneas');
+    final bodegas = widget.datos.bodegas;
+    if (bodegas.isEmpty) return _aviso('Este equipo no tiene bodegas');
+    if (widget.datos.bodegaAtadaEstacion) {
+      return _aviso(
+        'La bodega está atada a la estación (parámetro 251): no se cambia.',
+        error: true,
+      );
+    }
+    if (!doc.tienePermiso('033')) {
+      return _aviso('Sin permiso para cambiar la bodega (033)', error: true);
+    }
+    final marcadas = _marcadas.where((i) => i < doc.lineas.length).toList();
+    final indices = marcadas.isEmpty
+        ? List.generate(doc.lineas.length, (i) => i)
+        : marcadas;
+    final actuales = {for (final i in indices) doc.bodegaDe(doc.lineas[i])};
+    final b = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Row(
+          children: [
+            Expanded(child: Text('Bodega del documento')),
+            SizedBox(width: 8),
+            Text('MFM-BOD', style: TextStyle(fontSize: 10, color: _Fm.suave)),
+          ],
+        ),
+        content: SizedBox(
+          width: 380,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                marcadas.isEmpty
+                    ? 'Aplica a todas las líneas (${indices.length})'
+                    : 'Aplica a las ${indices.length} líneas marcadas',
+                style: const TextStyle(color: _Fm.suave),
+              ),
+              const SizedBox(height: 8),
+              Flexible(
+                child: ListView(
+                  shrinkWrap: true,
+                  children: [
+                    for (final x in bodegas)
+                      ListTile(
+                        key: Key('mfm-bod-${x['codigo']}'),
+                        dense: true,
+                        leading: Icon(
+                          actuales.length == 1 &&
+                                  actuales.first == '${x['codigo']}'
+                              ? Icons.radio_button_checked
+                              : Icons.radio_button_unchecked,
+                          color: _Fm.navy1,
+                        ),
+                        title: Text(
+                          widget.datos.nombreBodega('${x['codigo']}'),
+                        ),
+                        subtitle:
+                            '${x['codigo']}' ==
+                                '${widget.datos.estacion['bodega'] ?? ''}'
+                                    .trim()
+                            ? const Text('Bodega de la estación')
+                            : null,
+                        onTap: () => Navigator.pop(ctx, '${x['codigo']}'),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancelar'),
+          ),
+        ],
+      ),
+    );
+    if (b == null || !mounted) return;
+    final est = '${widget.datos.estacion['bodega'] ?? ''}'.trim();
+    var n = 0;
+    _cambio(() {
+      for (final i in indices) {
+        final l = doc.lineas[i];
+        if (doc.bodegaDe(l) == b) continue;
+        l.bodega = b == est ? '' : b;
+        n++;
+      }
+    });
+    _aviso(
+      n == 0
+          ? 'Esas líneas ya estaban en esa bodega'
+          : 'Bodega ${widget.datos.nombreBodega(b)} en $n ${n == 1 ? 'línea' : 'líneas'}',
     );
   }
 

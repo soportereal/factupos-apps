@@ -11,7 +11,11 @@ class _CotizacionesMovil extends StatefulWidget {
   final bool puedeBorrar;
   final String? actual;
   final String llave, cajero;
+
+  /// Para el filtro «Vendedor» de las del servidor: usuario → nombre.
+  final Map<String, String> vendedores;
   const _CotizacionesMovil({
+    this.vendedores = const {},
     required this.lista,
     required this.puedeBorrar,
     required this.llave,
@@ -148,6 +152,7 @@ class _EstadoCotizacionesMovil extends State<_CotizacionesMovil> {
                     cajero: widget.cajero,
                     filtro: _filtro,
                     pedidos: _vista == 2,
+                    vendedores: widget.vendedores,
                   ),
           ),
         ],

@@ -11,7 +11,10 @@ void main() {
       carpetaEscritorioLinux(h, userDirs: 'XDG_DESKTOP_DIR="\$HOME/Mesa"\n'),
       '$h/Mesa',
     );
-    expect(carpetaEscritorioLinux(h, userDirs: 'XDG_DESKTOP_DIR="\$HOME/"\n'), isNull);
+    expect(
+      carpetaEscritorioLinux(h, userDirs: 'XDG_DESKTOP_DIR="\$HOME/"\n'),
+      isNull,
+    );
     expect(carpetaEscritorioLinux(h, userDirs: ''), isNull);
     Directory('$h/Desktop').createSync();
     expect(carpetaEscritorioLinux(h, userDirs: ''), '$h/Desktop');

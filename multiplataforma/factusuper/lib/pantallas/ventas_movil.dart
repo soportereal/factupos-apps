@@ -27,6 +27,9 @@ class _VentasMovil extends StatefulWidget {
   /// Para los reportes: la empresa (cola de FactuPOS Print) y la impresora de comprobantes de la estación.
   final String empresa;
   final Map comprobante;
+
+  /// Para el filtro «Vendedor»: usuario → nombre (los cajeros de la copia del equipo).
+  final Map<String, String> vendedores;
   const _VentasMovil({
     required this.llave,
     required this.cajero,
@@ -37,6 +40,7 @@ class _VentasMovil extends StatefulWidget {
     required this.alAbrirLocal,
     this.empresa = '',
     this.comprobante = const {},
+    this.vendedores = const {},
   });
 
   @override
@@ -44,8 +48,22 @@ class _VentasMovil extends StatefulWidget {
 }
 
 class _EstadoVentasMovil extends State<_VentasMovil> {
-  static const _periodos = ['Hoy', 'Ayer', 'Semana', 'Mes'];
+  static const _periodos = ['Hoy', 'Ayer', 'Semana', 'Mes', 'Fechas'];
+
+  /// Fichas por tipo de documento, como la web (código Hacienda → rótulo).
+  static const _tipos = {
+    '': 'Todos',
+    '01': 'Facturas',
+    '02': 'N. Débito',
+    '03': 'N. Crédito',
+    '04': 'Tiquetes',
+    '09': 'Exportación',
+  };
   String _periodo = 'Hoy';
+  DateTime? _desde, _hasta; // período «Fechas» (desde/hasta de la web)
+  String _tipo = '';
+  String _vendedor = ''; // '' = todos (solo con «Todas»)
+  final _buscar = TextEditingController();
   bool _todas = false;
   bool _puedeOtros =
       true; // optimista hasta la primera respuesta (la web hace igual)
@@ -75,6 +93,8 @@ class _EstadoVentasMovil extends State<_VentasMovil> {
         return (hoy.subtract(Duration(days: hoy.weekday - 1)), hoy);
       case 'Mes':
         return (DateTime(hoy.year, hoy.month), hoy);
+      case 'Fechas':
+        return (_desde ?? hoy, _hasta ?? hoy);
       default:
         return (hoy, hoy);
     }
@@ -94,6 +114,7 @@ class _EstadoVentasMovil extends State<_VentasMovil> {
   @override
   void dispose() {
     _con?.cerrar();
+    _buscar.dispose();
     super.dispose();
   }
 
@@ -108,7 +129,14 @@ class _EstadoVentasMovil extends State<_VentasMovil> {
       final con = _con ??= Conexion(llave: widget.llave, cajero: widget.cajero);
       final j = await con.post(
         '/apis/shared/venta/factusuper/ventas_resumen.php',
-        {'desde': _ymd(d), 'hasta': _ymd(h), 'ver': _todas ? 'todas' : 'mias'},
+        {
+          'desde': _ymd(d),
+          'hasta': _ymd(h),
+          'ver': _todas ? 'todas' : 'mias',
+          if (_buscar.text.trim().isNotEmpty) 'buscar': _buscar.text.trim(),
+          if (_todas && _vendedor.isNotEmpty) 'vendedor': _vendedor,
+          if (_tipo.isNotEmpty) 'tipo': _tipo,
+        },
         espera: const Duration(seconds: 20),
       );
       if (!mounted || yo != _pedido)
@@ -143,16 +171,137 @@ class _EstadoVentasMovil extends State<_VentasMovil> {
     }
   }
 
-  void _elegirPeriodo(String p) {
+  Future<void> _elegirPeriodo(String p) async {
+    if (p == 'Fechas') {
+      final n = DateTime.now();
+      final (d, h) = _rango;
+      final r = await showDateRangePicker(
+        context: context,
+        firstDate: DateTime(n.year - 5),
+        lastDate: DateTime(n.year, n.month, n.day),
+        initialDateRange: DateTimeRange(start: d, end: h),
+        helpText: 'Ventas desde / hasta',
+        saveText: 'Aplicar',
+      );
+      if (r == null || !mounted) return;
+      setState(() {
+        _periodo = p;
+        _desde = r.start;
+        _hasta = r.end;
+      });
+      _cargar();
+      return;
+    }
     if (p == _periodo) return;
     setState(() => _periodo = p);
     _cargar();
   }
 
+  void _elegirTipo(String t) {
+    if (t == _tipo) return;
+    setState(() => _tipo = t);
+    _cargar();
+  }
+
   void _elegirTodas(bool v) {
     if (v == _todas || (v && !_puedeOtros)) return;
-    setState(() => _todas = v);
+    setState(() {
+      _todas = v;
+      if (!v) _vendedor = '';
+    });
     _cargar();
+  }
+
+  /// Buscar, vendedor y tipo (los filtros de la web).
+  Widget _masFiltros() {
+    final vendedores = widget.vendedores.entries.toList()
+      ..sort((a, b) => a.value.toLowerCase().compareTo(b.value.toLowerCase()));
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                key: const Key('ventas-buscar'),
+                controller: _buscar,
+                textInputAction: TextInputAction.search,
+                onSubmitted: (_) => _cargar(),
+                decoration: InputDecoration(
+                  isDense: true,
+                  hintText: 'Número o cliente',
+                  prefixIcon: const Icon(Icons.search, size: 20),
+                  suffixIcon: _buscar.text.isEmpty
+                      ? null
+                      : IconButton(
+                          icon: const Icon(Icons.close, size: 18),
+                          onPressed: () {
+                            _buscar.clear();
+                            _cargar();
+                          },
+                        ),
+                ),
+                onChanged: (_) => setState(() {}),
+              ),
+            ),
+            const SizedBox(width: 6),
+            IconButton.filled(
+              key: const Key('ventas-buscar-btn'),
+              tooltip: 'Buscar',
+              onPressed: _cargar,
+              icon: const Icon(Icons.search),
+            ),
+          ],
+        ),
+        if (_todas && vendedores.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          DropdownButtonFormField<String>(
+            key: ValueKey('ventas-vendedor-$_vendedor'),
+            initialValue: _vendedor,
+            isExpanded: true,
+            decoration: const InputDecoration(
+              isDense: true,
+              labelText: 'Vendedor',
+              prefixIcon: Icon(Icons.badge_outlined, size: 20),
+            ),
+            items: [
+              const DropdownMenuItem(value: '', child: Text('Todos')),
+              for (final e in vendedores)
+                DropdownMenuItem(
+                  value: e.key,
+                  child: Text(
+                    '${e.value} (${e.key})',
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+            ],
+            onChanged: (v) {
+              setState(() => _vendedor = v ?? '');
+              _cargar();
+            },
+          ),
+        ],
+        const SizedBox(height: 6),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              for (final e in _tipos.entries) ...[
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: ChoiceChip(
+                    key: Key('ventas-tipo-${e.key}'),
+                    label: Text(e.value),
+                    selected: _tipo == e.key,
+                    onSelected: (_) => _elegirTipo(e.key),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
   }
 
   Future<void> _abrir(Map<String, dynamic> d) async {
@@ -238,6 +387,8 @@ class _EstadoVentasMovil extends State<_VentasMovil> {
           padding: const EdgeInsets.fromLTRB(8, 10, 8, 24),
           children: [
             _filtros(),
+            const SizedBox(height: 6),
+            _masFiltros(),
             const SizedBox(height: 10),
             _tarjetaTotal(),
             const SizedBox(height: 8),
@@ -366,7 +517,16 @@ class _EstadoVentasMovil extends State<_VentasMovil> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            '${_todas ? 'Todas las ventas' : 'Mis ventas'} · $_periodo · $_rangoTexto',
+            [
+              _todas
+                  ? (_vendedor.isEmpty
+                        ? 'Todas las ventas'
+                        : 'Ventas de ${widget.vendedores[_vendedor] ?? _vendedor}')
+                  : 'Mis ventas',
+              if (_periodo != 'Fechas') _periodo,
+              _rangoTexto,
+              if (_tipo.isNotEmpty) _tipos[_tipo]!,
+            ].join(' · '),
             style: const TextStyle(color: Color(0xFFC7D6EA), fontSize: 13),
           ),
           const SizedBox(height: 4),

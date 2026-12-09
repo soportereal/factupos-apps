@@ -969,6 +969,35 @@ extension _VistaMovil on _EstadoCaja {
     ),
   );
 
+  /// «Agregar nuevo artículo» (MX-013): el asistente crea el artículo en el servidor; al volver se bajan los cambios
+  /// para que entre a la copia del equipo y se pueda agregar ya. → el código creado (o null).
+  Future<String?> _fmArticuloNuevo(String buscar) async {
+    final cod = await Navigator.of(context).push<String>(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => _ArticuloNuevo(
+          llave: widget.config.llave,
+          cajero: widget.cajero.usuario,
+          buscar: buscar,
+        ),
+      ),
+    );
+    if (cod == null || cod.isEmpty || !mounted) return null;
+    // Sin la espera de 10 s: el artículo recién creado tiene que llegar YA.
+    for (var i = 0; i < 20 && _revisando; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+    }
+    _ultimaRevision = DateTime.fromMillisecondsSinceEpoch(0);
+    await _revisarCambiosAlAgregar();
+    if (mounted && widget.datos.articuloExacto(cod) == null) {
+      _aviso(
+        'El artículo $cod se creó, pero todavía no llegó a este equipo. Toque «Revisar cambios» en un momento.',
+        error: true,
+      );
+    }
+    return cod;
+  }
+
   /// Búsqueda de artículos a pantalla completa (components/factumovil/busqueda), con el catálogo del equipo.
   Future<void> _fmBuscar() async {
     await Navigator.of(context).push<void>(
@@ -978,7 +1007,11 @@ extension _VistaMovil on _EstadoCaja {
           doc: doc,
           datos: widget.datos,
           exist: _fmExist,
+          img: _fmImg,
           alAgregar: _fmAgregarDesde,
+          alImagenes: (on) =>
+              _fmImagenesPoner(widget.almacen, widget.config.empresa, on),
+          alNuevo: _fmArticuloNuevo,
         ),
       ),
     );
@@ -996,6 +1029,9 @@ extension _VistaMovil on _EstadoCaja {
           llave: widget.config.llave,
           cajero: widget.cajero.usuario,
           alAgregar: _fmAgregarDesde,
+          img: _fmImg,
+          alImagenes: (on) =>
+              _fmImagenesPoner(widget.almacen, widget.config.empresa, on),
         ),
       ),
     );
@@ -1041,6 +1077,7 @@ extension _VistaMovil on _EstadoCaja {
           alEsteEquipo: _verVentas,
           alAbrirLocal: _fmDetalleVenta,
           alAbrirServidor: _fmDetalleServidor,
+          vendedores: widget.cajeros.todos(),
           empresa: widget.config.empresa,
           comprobante:
               ((widget.datos.estacion['impresion'] as Map?)?['comprobante']
@@ -1554,13 +1591,23 @@ class _BusquedaMovil extends StatefulWidget {
   final Documento doc;
   final DatosCaja datos;
   final _Existencias exist;
+  final _Imagenes img;
   final Future<String> Function(Map<String, dynamic>, String, String, int)
   alAgregar;
+
+  /// «Mostrar imágenes al buscar» (se recuerda en el equipo).
+  final ValueChanged<bool> alImagenes;
+
+  /// «Agregar nuevo artículo» (MX-013): recibe lo buscado y devuelve el código creado (ya en la copia del equipo).
+  final Future<String?> Function(String buscar) alNuevo;
   const _BusquedaMovil({
     required this.doc,
     required this.datos,
     required this.exist,
+    required this.img,
     required this.alAgregar,
+    required this.alImagenes,
+    required this.alNuevo,
   });
 
   @override
@@ -1594,11 +1641,68 @@ class _EstadoBusquedaMovil extends State<_BusquedaMovil> {
           ))
             '${a['codigo'] ?? ''}',
       ];
+      _pedirImagenes();
       if (cods.isEmpty) return;
       widget.exist.pedir(cods).then((algo) {
         if (algo && mounted) setState(() {});
       });
     });
+  }
+
+  void _pedirImagenes() {
+    if (!_fmConImagenes || _res.isEmpty) return;
+    widget.img.pedir([for (final a in _res) '${a['codigo'] ?? ''}']).then((
+      algo,
+    ) {
+      if (algo && mounted) setState(() {});
+    });
+  }
+
+  Future<void> _nuevo() async {
+    final cod = await widget.alNuevo(_q.text.trim());
+    if (cod == null || cod.isEmpty || !mounted) return;
+    _q.text = cod;
+    _buscar(cod);
+  }
+
+  /// Casilla de imágenes + «Agregar nuevo artículo» (411; sin él, gris con el motivo — regla de botones).
+  Widget _cabecera() {
+    final puede = doc.tienePermiso('411');
+    final boton = TextButton.icon(
+      key: const Key('fm-articulo-nuevo'),
+      onPressed: puede ? _nuevo : null,
+      icon: const Icon(Icons.add_circle_outline, size: 18),
+      label: Text(
+        puede
+            ? 'Agregar nuevo artículo'
+            : 'Agregar nuevo artículo (sin permiso)',
+        style: const TextStyle(fontSize: 13),
+      ),
+    );
+    return Container(
+      color: Colors.white,
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          _fmCasillaImagenes(
+            valor: _fmConImagenes,
+            alCambiar: (on) {
+              widget.alImagenes(on);
+              setState(() {});
+              _pedirImagenes();
+            },
+          ),
+          puede
+              ? boton
+              : Tooltip(
+                  message: 'Sin permiso para crear artículos (411)',
+                  child: boton,
+                ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -1661,26 +1765,40 @@ class _EstadoBusquedaMovil extends State<_BusquedaMovil> {
           ),
         ],
       ),
-      body: _res.isEmpty
-          ? Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Text(
-                  _q.text.trim().isEmpty
-                      ? 'Escriba el nombre, el código o las barras.\nBusca en el catálogo del equipo: funciona también sin internet.'
-                      : 'No se encontró «${_q.text.trim()}»',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(color: _Fm.suave),
-                ),
-              ),
-            )
-          : ListView.builder(
-              padding: const EdgeInsets.all(10),
-              itemCount: _res.length,
-              itemBuilder: (_, i) =>
-                  _tarjeta(_res[i], bodegas, puedeBod, puedeNivel, nivelCli),
-            ),
+      body: Column(
+        children: [
+          _cabecera(),
+          Expanded(child: _cuerpo(bodegas, puedeBod, puedeNivel, nivelCli)),
+        ],
+      ),
     );
+  }
+
+  Widget _cuerpo(
+    List<Map<String, dynamic>> bodegas,
+    bool puedeBod,
+    bool puedeNivel,
+    int nivelCli,
+  ) {
+    return _res.isEmpty
+        ? Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text(
+                _q.text.trim().isEmpty
+                    ? 'Escriba el nombre, el código o las barras.\nBusca en el catálogo del equipo: funciona también sin internet.'
+                    : 'No se encontró «${_q.text.trim()}»',
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: _Fm.suave),
+              ),
+            ),
+          )
+        : ListView.builder(
+            padding: const EdgeInsets.all(10),
+            itemCount: _res.length,
+            itemBuilder: (_, i) =>
+                _tarjeta(_res[i], bodegas, puedeBod, puedeNivel, nivelCli),
+          );
   }
 
   Widget _tarjeta(
@@ -1767,6 +1885,10 @@ class _EstadoBusquedaMovil extends State<_BusquedaMovil> {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              if (_fmConImagenes) ...[
+                _fmMiniatura(context, widget.img, cod, '${a['nombre'] ?? ''}'),
+                const SizedBox(width: 10),
+              ],
               Expanded(
                 child: Text(
                   '${a['nombre'] ?? ''}',

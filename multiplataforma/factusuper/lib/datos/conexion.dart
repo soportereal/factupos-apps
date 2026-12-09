@@ -28,6 +28,12 @@ const String _api = '/apis/shared/venta/factusuper/';
 /// Por cuál dominio se entró la última vez (compartido por toda la app): el próximo pedido arranca por ahí.
 int _preferido = 0;
 
+/// Dirección completa de un archivo PÚBLICO del servidor (ej. la foto de un artículo, `/img/<base>/articulos/…`),
+/// por el dominio que está funcionando.
+String urlPublica(String ruta) =>
+    servidoresFactuPOS[_preferido % servidoresFactuPOS.length] +
+    (ruta.startsWith('/') ? ruta : '/$ruta');
+
 /// Formato de la llave de la empresa (el mismo que revisa la web).
 final RegExp formatoLlave = RegExp(r'^fs1\.[0-9a-f]{64}$');
 

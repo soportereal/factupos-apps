@@ -62,6 +62,12 @@ Widget app(Widget home) => RepaintBoundary(
   ),
 );
 
+/// Misma pausa con o sin fotos: así la prueba corre igual en `flutter test` a secas.
+Future<void> fotoSi(WidgetTester t, String nombre) async {
+  if (salida.isNotEmpty) return foto(t, nombre);
+  await t.pump(const Duration(milliseconds: 400));
+}
+
 Future<void> foto(WidgetTester t, String nombre) async {
   await t.pump(const Duration(milliseconds: 400));
   final rb = marco.currentContext!.findRenderObject()! as RenderRepaintBoundary;
@@ -751,6 +757,7 @@ void main() {
     // Ventas del servidor (foto del dueño 28-nov): período + Mías/Todas + total; «Este equipo» = la lista de siempre.
     Map<String, dynamic>? pedidoReporte;
     Map? pedidoDetalle;
+    Map<String, dynamic>? pedidoVentas;
     conexionClientePrueba = () => MockClient((r) async {
       if (r.url.path.endsWith('ventas_reporte.php')) {
         pedidoReporte = Map<String, dynamic>.from(jsonDecode(r.body) as Map);
@@ -825,6 +832,7 @@ void main() {
       if (!r.url.path.endsWith('ventas_resumen.php')) {
         return http.Response('', 503);
       }
+      pedidoVentas = Map<String, dynamic>.from(jsonDecode(r.body) as Map);
       final todas = jsonDecode(r.body)['ver'] == 'todas';
       Map<String, dynamic> doc(
         String num,
@@ -936,6 +944,25 @@ void main() {
     await t.pump();
     await t.pump(const Duration(seconds: 1));
     await foto(t, '23b-factumovil-ventas-todas');
+    // Filtros de la web (9-dic): buscar, vendedor (con «Todas») y fichas por tipo.
+    expect(find.byKey(const Key('ventas-buscar')), findsOneWidget);
+    expect(find.text('Vendedor'), findsOneWidget);
+    await t.tap(find.byKey(const Key('ventas-tipo-03')));
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    expect(pedidoVentas?['tipo'], '03');
+    await t.enterText(find.byKey(const Key('ventas-buscar')), 'fiorella');
+    await t.tap(find.byKey(const Key('ventas-buscar-btn')));
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    expect(pedidoVentas?['buscar'], 'fiorella');
+    expect(pedidoVentas?['ver'], 'todas');
+    await foto(t, '23f-factumovil-ventas-filtros');
+    await t.enterText(find.byKey(const Key('ventas-buscar')), '');
+    await t.tap(find.byKey(const Key('ventas-tipo-')));
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    expect(pedidoVentas?.containsKey('tipo'), isFalse);
     // Venta de OTRO equipo (servidor): con internet se abre su detalle (dueño 6-dic).
     await t.tap(find.textContaining('25,800.00').first);
     await t.pump();
@@ -2263,6 +2290,315 @@ void main() {
     t.view.resetPhysicalSize();
     tmp.deleteSync(recursive: true);
   }, skip: salida.isEmpty);
+
+  // #3957 (9-dic): fichas de MCL-001 que GUARDAN al momento, con un cliente que el servidor ya conoce.
+  // Todo simulado: no sale nada a la red (ni WhatsApp ni correo).
+  testWidgets(
+    'MCL-001 fichas editables (exonerar, comisiones, bitácora, link)',
+    (t) async {
+      await preparar(t, w: 420, h: 860);
+      final posts = <(String, Map<String, dynamic>, bool)>[];
+      final gets = <String>[];
+      var exos = <Map<String, dynamic>>[
+        {
+          'Id': '7',
+          'ExDocumento': 'AL-00012345-24',
+          'ExTipoDocumento': '04',
+          'ExNombreInstitucionCodigo': '01',
+          'ExFechaEmision': '2026-01-10 00:00:00',
+          'Articulo': '1',
+          'Inciso': '2',
+          'ExPorcentajeExoneracion': 13,
+          'ExNombreInstitucion': 'Ministerio de Hacienda',
+          'FechaVencimiento': '2027-06-30 00:00:00',
+          'TotalCabys': 2,
+          'EsDefault': '1',
+        },
+      ];
+      var coms = <Map<String, dynamic>>[
+        {
+          'Cod_Grupo': 'G1',
+          'GrupoNombre': 'Herramientas',
+          'd030': 5,
+          'D3060': 3,
+          'D60': 0,
+        },
+      ];
+      var bita = <Map<String, dynamic>>[];
+      Future<Map<String, dynamic>?> get(
+        String ruta,
+        Map<String, String> q,
+      ) async {
+        final r = ruta.split('/').last;
+        gets.add(r);
+        return switch (r) {
+          'cliente_datos_obtener.php' => {
+            'success': true,
+            'data': {
+              'Id': '15',
+              'ClienteCodigo': '67',
+              'ClienteNombre': 'JUAN LUIS PRUEBA',
+              'Cedula': '109990888',
+              'Telefonos': '8888-1111 / 2222-3333',
+              'EmailGeneral': 'juan@ejemplo.cr',
+            },
+          },
+          'cliente_exoneracion_obtener.php' => {
+            'success': true,
+            'exoneraciones': exos,
+          },
+          'cliente_comisiones_obtener.php' => {
+            'success': true,
+            'comisiones': coms,
+            'grupos': [
+              {'Cod': 'G1', 'Nom': 'Herramientas'},
+              {'Cod': 'G2', 'Nom': 'Pinturas'},
+            ],
+          },
+          'cliente_bitacora_obtener.php' => {
+            'success': true,
+            'registros': bita,
+            'tipos': ['GENERAL', 'COBRO'],
+          },
+          'cliente_token_pedido_obtener.php' => {
+            'status': 'success',
+            'tiene_token': true,
+            'url': 'https://factupos.com/pedido/?t=abc123',
+            'wa_activo': true,
+          },
+          'cliente_link_pedido_estado.php' => {'estado': 'enviado'},
+          _ => {'success': true},
+        };
+      }
+
+      Future<Map<String, dynamic>?> post(
+        String ruta,
+        Map<String, dynamic> campos, {
+        bool json = false,
+      }) async {
+        final r = ruta.split('/').last;
+        posts.add((r, campos, json));
+        switch (r) {
+          case 'cliente_fichas_paso.php':
+            return {
+              'success': true,
+              'tipos_exoneracion': [
+                {'Cod': '04', 'Nom': 'Autorización Local Genérica'},
+              ],
+              'instituciones': [
+                {'Cod': '01', 'Nom': 'Ministerio de Hacienda'},
+              ],
+              'puede_exonerar': true,
+            };
+          case 'cliente_bitacora_agregar.php':
+            bita = [
+              {
+                'Fecha': '2026-12-09 10:00:00',
+                'UsuarioCodigo': '00006',
+                'Evento': campos['evento'],
+                'DetalleTipo': campos['tipo'],
+              },
+            ];
+            return {'success': true};
+          case 'cliente_comisiones_guardar.php':
+            if (campos['action'] == 'eliminar') coms = [];
+            return {'success': true};
+          case 'cliente_exoneracion_obtener.php':
+            if (campos['action'] == 'eliminar') exos = [];
+            return {'success': true, 'mensaje': 'Exoneración actualizada'};
+          case 'cliente_link_pedido_enviar.php':
+            return {
+              'status': 'success',
+              'modo': 'sistema',
+              'envio_id': 5,
+              'telefono': '88881111',
+            };
+        }
+        return {'success': true};
+      }
+
+      await t.pumpWidget(
+        app(
+          Builder(
+            builder: (ctx) => Scaffold(
+              body: Center(
+                child: FilledButton(
+                  onPressed: () => dialogoClienteEditar(
+                    ctx,
+                    titulo: 'Editar cliente',
+                    nota: 'Cliente 67',
+                    esNuevo: false,
+                    conFactura: false,
+                    movil: true,
+                    original: const {
+                      'codigo': '67',
+                      'nombre': 'JUAN LUIS PRUEBA',
+                      'cedula': '109990888',
+                    },
+                    monedas: const [],
+                    guardar: (_) async => (null, ''),
+                    servidor: get,
+                    servidorPost: post,
+                  ),
+                  child: const Text('abrir'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await t.tap(find.text('abrir'));
+      for (var i = 0; i < 10; i++) {
+        await t.pump(const Duration(milliseconds: 100));
+      }
+      expect(posts.map((p) => p.$1), contains('cliente_fichas_paso.php'));
+      expect(gets, contains('cliente_token_pedido_obtener.php'));
+      final cuerpo = find
+          .descendant(
+            of: find.byType(Dialog),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      // Link de pedido (al final de Esencial).
+      await t.scrollUntilVisible(
+        find.byKey(const Key('mcl001-link-wa')),
+        200,
+        scrollable: cuerpo,
+      );
+      expect(
+        find.text('https://factupos.com/pedido/?t=abc123'),
+        findsOneWidget,
+      );
+      await fotoSi(t, '62-factumovil-cliente-link');
+      await t.tap(find.byKey(const Key('mcl001-link-wa')));
+      await t.pump();
+      await t.pump(const Duration(seconds: 3));
+      final envio = posts.lastWhere(
+        (p) => p.$1 == 'cliente_link_pedido_enviar.php',
+      );
+      expect(envio.$2, {
+        'cliente_id': 15,
+        'canal': 'whatsapp',
+        'destino': '88881111',
+      });
+      expect(envio.$3, isTrue);
+      expect(
+        find.textContaining('WhatsApp ENVIADO al 88881111'),
+        findsOneWidget,
+      );
+
+      // Exonerar: la tarjeta, «Nueva exoneración» y borrar.
+      await t.scrollUntilVisible(
+        find.text('Exonerar'),
+        200,
+        scrollable: cuerpo,
+      );
+      await t.tap(find.text('Exonerar'));
+      await t.pump(const Duration(milliseconds: 400));
+      expect(find.textContaining('AL-00012345-24'), findsOneWidget);
+      expect(find.byKey(const Key('mcl001-exo-nueva')), findsOneWidget);
+      await fotoSi(t, '63-factumovil-cliente-exonerar');
+      // Tocar la tarjeta abre el formulario (MCL-EXO) con sus datos; Guardar la ACTUALIZA (exoneracion_id).
+      await t.tap(find.byKey(const Key('mcl001-exo-7')));
+      await t.pumpAndSettle();
+      expect(find.text('AL-00012345-24'), findsWidgets);
+      expect(find.text('10/01/2026'), findsOneWidget);
+      await fotoSi(t, '63b-factumovil-cliente-exoneracion');
+      await t.ensureVisible(find.byKey(const Key('exo-guardar')));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const Key('exo-guardar')));
+      await t.pumpAndSettle();
+      final guarda = posts.lastWhere(
+        (p) => p.$1 == 'cliente_exoneracion_obtener.php',
+      );
+      expect(guarda.$2['action'], 'guardar');
+      expect(guarda.$2['exoneracion_id'], '7');
+      expect(guarda.$2['ExTipoDocumento'], '04');
+      expect(guarda.$2['ExFechaEmision'], '10/01/2026');
+      expect(guarda.$2['FechaVencimiento'], '30/06/2027');
+      expect(guarda.$2.containsKey('nueva'), isFalse);
+      await t.tap(find.byKey(const Key('exo-cerrar')));
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('Eliminar esta exoneración'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Eliminar').last);
+      await t.pumpAndSettle();
+      final borra = posts.lastWhere(
+        (p) => p.$1 == 'cliente_exoneracion_obtener.php',
+      );
+      expect(borra.$2, {
+        'action': 'eliminar',
+        'cliente_id': '67',
+        'exoneracion_id': '7',
+      });
+      expect(find.textContaining('AL-00012345-24'), findsNothing);
+      expect(find.text('Sin exoneraciones.'), findsOneWidget);
+
+      // Comisiones por grupo: se ven y se borran.
+      await t.scrollUntilVisible(
+        find.text('Comisiones'),
+        200,
+        scrollable: cuerpo,
+      );
+      await t.tap(find.text('Comisiones'));
+      await t.pump(const Duration(milliseconds: 400));
+      await t.scrollUntilVisible(
+        find.byKey(const Key('mcl001-com-agregar')),
+        200,
+        scrollable: cuerpo,
+      );
+      expect(find.text('G1 · Herramientas'), findsOneWidget);
+      await fotoSi(t, '64-factumovil-cliente-comisiones');
+      await t.ensureVisible(find.byTooltip('Eliminar').last);
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('Eliminar').last);
+      await t.pumpAndSettle();
+      await t.tap(find.text('Eliminar').last);
+      await t.pumpAndSettle();
+      expect(
+        posts.lastWhere((p) => p.$1 == 'cliente_comisiones_guardar.php').$2,
+        {'action': 'eliminar', 'cliente_id': '67', 'cod_grupo': 'G1'},
+      );
+      expect(find.text('G1 · Herramientas'), findsNothing);
+
+      // Bitácora: escribir un registro.
+      await t.scrollUntilVisible(
+        find.text('Bitácora'),
+        200,
+        scrollable: cuerpo,
+      );
+      await t.tap(find.text('Bitácora'));
+      await t.pump(const Duration(milliseconds: 400));
+      await t.scrollUntilVisible(
+        find.byKey(const Key('mcl001-bita-agregar')),
+        200,
+        scrollable: cuerpo,
+      );
+      await t.enterText(
+        find.byKey(const Key('mcl001-bita-evento')),
+        'Llamó para pedir estado de cuenta',
+      );
+      final sp = t.state<ScrollableState>(cuerpo).position;
+      FocusManager.instance.primaryFocus?.unfocus();
+      await t.pumpAndSettle();
+      sp.jumpTo(sp.maxScrollExtent);
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const Key('mcl001-bita-agregar')));
+      await t.pumpAndSettle();
+      expect(posts.last.$1, 'cliente_bitacora_agregar.php');
+      expect(posts.last.$2, {
+        'cliente_id': '67',
+        'evento': 'Llamó para pedir estado de cuenta',
+        'tipo': 'GENERAL',
+      });
+      expect(
+        find.textContaining('Llamó para pedir estado de cuenta'),
+        findsWidgets,
+      );
+      await fotoSi(t, '65-factumovil-cliente-bitacora');
+      t.view.resetPhysicalSize();
+    },
+  );
 }
 
 class _EstacionFalsa extends EstacionConfig {

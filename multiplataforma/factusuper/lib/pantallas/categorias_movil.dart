@@ -15,7 +15,13 @@ class _CategoriasMovil extends StatefulWidget {
   final String llave, cajero;
   final Future<String> Function(Map<String, dynamic>, String, String, int)
   alAgregar;
+
+  /// Fotos de los artículos y la casilla «Mostrar imágenes al buscar» (compartida con Buscar, como la web).
+  final _Imagenes? img;
+  final ValueChanged<bool>? alImagenes;
   const _CategoriasMovil({
+    this.img,
+    this.alImagenes,
     required this.doc,
     required this.datos,
     required this.llave,
@@ -95,8 +101,28 @@ class _EstadoCategoriasMovil extends State<_CategoriasMovil> {
     super.dispose();
   }
 
+  /// Las fotos de la rama abierta (solo con la casilla marcada).
+  void _pedirImagenes(List<Map<String, dynamic>> arts) {
+    final img = widget.img;
+    if (img == null || !_fmConImagenes || arts.isEmpty) return;
+    img.pedir([for (final a in arts) _t(a['codigo'])]).then((algo) {
+      if (algo && mounted) setState(() {});
+    });
+  }
+
+  /// Todo lo que está abierto ahora (para pedir las fotos al marcar la casilla).
+  List<Map<String, dynamic>> get _visibles => [
+    for (final c in _arbol)
+      if (_catAbierta.contains(c.nombre)) ...[
+        ...c.directos,
+        for (final e in c.subs.entries)
+          if (_subAbierta.contains('${c.nombre}\u0000${e.key}')) ...e.value,
+      ],
+  ];
+
   /// Pide la existencia de los artículos de la rama que se abrió (los que todavía no se pidieron).
   Future<void> _pedirStock(List<Map<String, dynamic>> arts) async {
+    _pedirImagenes(arts);
     final faltan = [
       for (final a in arts)
         if (!_pedidos.contains(_t(a['codigo']))) _t(a['codigo']),
@@ -290,8 +316,22 @@ class _EstadoCategoriasMovil extends State<_CategoriasMovil> {
               ),
             )
           : ListView(
-              padding: const EdgeInsets.fromLTRB(8, 10, 8, 24),
-              children: [for (final c in _arbol) ..._rama(c)],
+              padding: const EdgeInsets.fromLTRB(8, 4, 8, 24),
+              children: [
+                if (widget.img != null)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: _fmCasillaImagenes(
+                      valor: _fmConImagenes,
+                      alCambiar: (on) {
+                        widget.alImagenes?.call(on);
+                        setState(() {});
+                        _pedirImagenes(_visibles);
+                      },
+                    ),
+                  ),
+                for (final c in _arbol) ..._rama(c),
+              ],
             ),
     );
   }
@@ -488,10 +528,24 @@ class _EstadoCategoriasMovil extends State<_CategoriasMovil> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
-              _t(a['nombre']),
-              style: const TextStyle(fontSize: 15, color: _Fm.tinta),
-            ),
+            if (widget.img != null && _fmConImagenes)
+              Row(
+                children: [
+                  _fmMiniatura(context, widget.img!, cod, _t(a['nombre'])),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      _t(a['nombre']),
+                      style: const TextStyle(fontSize: 15, color: _Fm.tinta),
+                    ),
+                  ),
+                ],
+              )
+            else
+              Text(
+                _t(a['nombre']),
+                style: const TextStyle(fontSize: 15, color: _Fm.tinta),
+              ),
             const SizedBox(height: 4),
             Wrap(
               spacing: 6,

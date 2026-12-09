@@ -5,6 +5,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../caja/cierre.dart';
 import '../caja/cola_procesos.dart';
@@ -15,6 +16,7 @@ import '../caja/documento.dart';
 import '../caja/favoritos.dart';
 import '../caja/fondo.dart';
 import '../motor/redondeo.dart';
+import 'cliente_fichas.dart';
 import 'dialogos.dart';
 import 'tema.dart';
 
@@ -904,6 +906,13 @@ Future<Map<String, dynamic>?> dialogoClienteEditar(
   // Comisiones, Bitácora…). GET con la llave → JSON, o null sin red. Solo en el celular.
   Future<Map<String, dynamic>?> Function(String ruta, Map<String, String> q)?
   servidor,
+  // #3957 (9-dic, «hacelos todos»): editar Exonerar, Comisiones por grupo, agregar a la Bitácora y el Link de pedido.
+  Future<Map<String, dynamic>?> Function(
+    String ruta,
+    Map<String, dynamic> campos, {
+    bool json,
+  })?
+  servidorPost,
   Map<String, String> agentes = const {},
 }) {
   final ctl = <String, TextEditingController>{
@@ -977,6 +986,23 @@ Future<Map<String, dynamic>?> dialogoClienteEditar(
   var tiposCli = <String>[];
   var exoneraciones = <Map<String, dynamic>>[];
   var bitacora = <Map<String, dynamic>>[];
+  // Fichas que se GUARDAN aparte, al momento (como la web): exoneraciones, comisiones, bitácora, link de pedido.
+  final red = servidor != null && servidorPost != null
+      ? ClienteRed(get: servidor, post: servidorPost)
+      : null;
+  var comisionesLista = <Map<String, dynamic>>[];
+  var grupos = <(String, String)>[];
+  var tiposBita = <String>[];
+  var exoTipos = <(String, String)>[];
+  var exoInst = <(String, String)>[];
+  var puedeExo = false;
+  var clienteId = '';
+  var linkUrl = '';
+  var waActivo = false;
+  var linkAviso = '';
+  var linkOcupado = false;
+  final bitaEvento = TextEditingController();
+  final bitaTipo = TextEditingController(text: 'GENERAL');
   void Function(void Function())? refrescar;
   void pintar(void Function() f) {
     final r = refrescar;
@@ -1057,6 +1083,77 @@ Future<Map<String, dynamic>?> dialogoClienteEditar(
     pintar(() => barrios = l);
   }
 
+  Future<void> cargarExoneraciones() async {
+    final ex = await pedir(
+      '/apis/shared/clientes/cliente_exoneracion_obtener.php',
+      {'cliente_id': tx(original['codigo'])},
+    );
+    if (ex == null) return;
+    pintar(
+      () => exoneraciones = [
+        for (final x in (ex['exoneraciones'] as List? ?? const []))
+          if (x is Map) Map<String, dynamic>.from(x),
+      ],
+    );
+  }
+
+  Future<void> cargarComisiones() async {
+    final j = await pedir(
+      '/apis/shared/clientes/cliente_comisiones_obtener.php',
+      {'cliente_id': tx(original['codigo'])},
+    );
+    if (j == null) return;
+    pintar(() {
+      comisionesLista = [
+        for (final x in (j['comisiones'] as List? ?? const []))
+          if (x is Map) Map<String, dynamic>.from(x),
+      ];
+      grupos = [
+        for (final x in (j['grupos'] as List? ?? const []))
+          if (x is Map) (tx(x['Cod']), tx(x['Nom'])),
+      ];
+    });
+  }
+
+  Future<void> cargarBitacora() async {
+    final bi = await pedir(
+      '/apis/shared/clientes/cliente_bitacora_obtener.php',
+      {'cliente_id': tx(original['codigo'])},
+    );
+    if (bi == null) return;
+    pintar(
+      () => bitacora = [
+        for (final x in (bi['registros'] as List? ?? const []))
+          if (x is Map) Map<String, dynamic>.from(x),
+      ],
+    );
+  }
+
+  // Link de pedido (#2xxx de la web): se genera solo si el cliente no tiene; el contado (SN) no lleva.
+  final generico = const {
+    'SN',
+    '0',
+    '',
+  }.contains(tx(original['codigo']).toUpperCase());
+  Future<void> cargarLink() async {
+    if (clienteId.isEmpty || red == null) return;
+    Future<Map<String, dynamic>?> obtener() => pedir(
+      '/apis/shared/clientes/cliente_token_pedido_obtener.php',
+      {'cliente_id': clienteId},
+    );
+    var r = await obtener();
+    if (r?['status'] == 'success' && r?['tiene_token'] != true && !generico) {
+      await red.post('/apis/shared/clientes/cliente_token_pedido_generar.php', {
+        'cliente_id': int.tryParse(clienteId) ?? 0,
+      }, json: true);
+      r = await obtener();
+    }
+    pintar(() {
+      linkUrl = r?['status'] == 'success' ? tx(r?['url']) : '';
+      waActivo = r?['wa_activo'] == true;
+    });
+  }
+
   // Cliente todavía PROVISIONAL (N-…, creado sin internet): el servidor no lo conoce. Se llena como un alta y lo que se
   // toque se suma a esa alta pendiente (Clientes.editar lo junta).
   final codigoCli = tx(original['codigo']);
@@ -1088,6 +1185,13 @@ Future<Map<String, dynamic>?> dialogoClienteEditar(
             ? 'Sin ventas'
             : (ult.length >= 10 ? ult.substring(0, 10) : ult);
         info['cuenta'] = tx(d['CuentaPrincipal']);
+        clienteId = tx(d['Id']);
+        info['telefonos'] = tx(d['Telefonos']);
+        info['email'] = [
+          d['EmailGeneral'],
+          d['Email'],
+          d['EmailFactura'],
+        ].map(tx).firstWhere((e) => e.isNotEmpty, orElse: () => '');
         ctl['fecha_nacimiento']!.text = tx(d['FechaNacimiento']);
         ctl['tipo_cliente']!.text = tx(d['Tipo']);
         ctl['zona']!.text = tx(d['Zona']);
@@ -1142,7 +1246,28 @@ Future<Map<String, dynamic>?> dialogoClienteEditar(
           for (final x in (bi?['registros'] as List? ?? const []))
             if (x is Map) Map<String, dynamic>.from(x),
         ];
+        tiposBita = [for (final x in (bi?['tipos'] as List? ?? const [])) tx(x)]
+            .where((x) => x.isNotEmpty)
+            .toList();
       });
+      await cargarComisiones();
+      if (red != null) {
+        final cat = await red.post(
+          '/apis/shared/venta/factusuper/cliente_fichas_paso.php',
+          const {},
+          json: true,
+        );
+        List<(String, String)> par(Object? l) => [
+          for (final x in (l as List? ?? const []))
+            if (x is Map) (tx(x['Cod']), tx(x['Nom'])),
+        ];
+        pintar(() {
+          exoTipos = par(cat?['tipos_exoneracion']);
+          exoInst = par(cat?['instituciones']);
+          puedeExo = cat?['puede_exonerar'] == true;
+        });
+        await cargarLink();
+      }
     }
   }
 
@@ -1488,6 +1613,178 @@ Future<Map<String, dynamic>?> dialogoClienteEditar(
           if (extraEstado.isNotEmpty) gris(extraEstado),
           ...l,
         ];
+        // Link de pedido (web: cliente_token_pedido_* y cliente_link_pedido_enviar/estado). El cliente arma su pedido
+        // desde ese link; se copia, se comparte o se le manda por WhatsApp/correo.
+        Future<void> enviarLink(String canal) async {
+          final destino = canal == 'whatsapp'
+              ? primerTelefono(info['telefonos'] ?? '')
+              : (info['email'] ?? '');
+          set(() {
+            linkOcupado = true;
+            linkAviso = 'Enviando…';
+          });
+          final r = await red!.post(
+            '/apis/shared/clientes/cliente_link_pedido_enviar.php',
+            {
+              'cliente_id': int.tryParse(clienteId) ?? 0,
+              'canal': canal,
+              'destino': destino,
+            },
+            json: true,
+          );
+          if (r == null || r['status'] != 'success') {
+            return pintar(() {
+              linkOcupado = false;
+              linkAviso =
+                  'NO se envió: ${r == null ? 'sin conexión' : tx(r['message'])}';
+            });
+          }
+          if (r['modo'] == 'compartir') {
+            pintar(() {
+              linkOcupado = false;
+              linkAviso =
+                  'La empresa no tiene WhatsApp vinculado: compártalo usted al ${tx(r['telefono'])}.';
+            });
+            await SharePlus.instance.share(ShareParams(text: linkUrl));
+            return;
+          }
+          if (r['modo'] != 'sistema') {
+            return pintar(() {
+              linkOcupado = false;
+              linkAviso = '✓ Correo enviado a ${tx(r['email'])}.';
+            });
+          }
+          pintar(
+            () => linkAviso = 'Puesto en el WhatsApp de la empresa. Esperando la confirmación…',
+          );
+          final hasta = DateTime.now().add(const Duration(seconds: 45));
+          while (DateTime.now().isBefore(hasta)) {
+            await Future<void>.delayed(const Duration(milliseconds: 2500));
+            final e = await pedir(
+              '/apis/shared/clientes/cliente_link_pedido_estado.php',
+              {'envio_id': tx(r['envio_id'])},
+            );
+            if (e?['estado'] == 'enviado') {
+              return pintar(() {
+                linkOcupado = false;
+                linkAviso = '✓ WhatsApp ENVIADO al ${tx(r['telefono'])}.';
+              });
+            }
+            if (e?['estado'] == 'error') {
+              return pintar(() {
+                linkOcupado = false;
+                linkAviso =
+                    'NO se pudo enviar el WhatsApp al ${tx(r['telefono'])}: ${tx(e!['error'])}';
+              });
+            }
+          }
+          pintar(() {
+            linkOcupado = false;
+            linkAviso = 'El mensaje quedó en cola y todavía NO ha salido. Suele tardar unos minutos.';
+          });
+        }
+
+        Future<void> regenerarLink() async {
+          if (linkUrl.isNotEmpty &&
+              !await confirmar(
+                ctx,
+                'Regenerar link',
+                '¿Regenerar el link? El link anterior dejará de funcionar.',
+                'Regenerar',
+              )) {
+            return;
+          }
+          final id = {'cliente_id': int.tryParse(clienteId) ?? 0};
+          if (linkUrl.isNotEmpty) {
+            await red!.post(
+              '/apis/shared/clientes/cliente_token_pedido_revocar.php',
+              id,
+              json: true,
+            );
+          }
+          final r = await red!.post(
+            '/apis/shared/clientes/cliente_token_pedido_generar.php',
+            id,
+            json: true,
+          );
+          pintar(() {
+            if (r?['status'] == 'success' && tx(r?['url']).isNotEmpty) {
+              linkUrl = tx(r!['url']);
+              linkAviso = 'Link nuevo generado';
+            } else {
+              linkAviso = 'No se pudo generar el link';
+            }
+          });
+        }
+
+        Widget linkPedido() => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              'Link de pedido',
+              style: TextStyle(fontWeight: FontWeight.w700),
+            ),
+            SelectableText(
+              linkUrl.isEmpty ? '(sin link)' : linkUrl,
+              key: const Key('mcl001-link'),
+              style: const TextStyle(fontSize: 12.5, color: Marca.azul),
+            ),
+            const SizedBox(height: 4),
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: linkUrl.isEmpty
+                      ? null
+                      : () async {
+                          await Clipboard.setData(ClipboardData(text: linkUrl));
+                          set(() => linkAviso = 'Link copiado');
+                        },
+                  icon: const Icon(Icons.copy, size: 16),
+                  label: const Text('Copiar'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: linkUrl.isEmpty
+                      ? null
+                      : () => SharePlus.instance.share(
+                          ShareParams(text: linkUrl),
+                        ),
+                  icon: const Icon(Icons.share, size: 16),
+                  label: const Text('Compartir'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: linkOcupado ? null : regenerarLink,
+                  icon: const Icon(Icons.refresh, size: 16),
+                  label: Text(linkUrl.isEmpty ? 'Generar' : 'Regenerar'),
+                ),
+                OutlinedButton.icon(
+                  key: const Key('mcl001-link-wa'),
+                  onPressed:
+                      linkUrl.isEmpty ||
+                          linkOcupado ||
+                          primerTelefono(info['telefonos'] ?? '').isEmpty
+                      ? null
+                      : () => enviarLink('whatsapp'),
+                  icon: const Icon(Icons.chat_outlined, size: 16),
+                  label: Text(waActivo ? 'Enviar por WhatsApp' : 'WhatsApp'),
+                ),
+                OutlinedButton.icon(
+                  onPressed:
+                      linkUrl.isEmpty ||
+                          linkOcupado ||
+                          (info['email'] ?? '').isEmpty
+                      ? null
+                      : () => enviarLink('correo'),
+                  icon: const Icon(Icons.mail_outline, size: 16),
+                  label: const Text('Correo'),
+                ),
+              ],
+            ),
+            if (linkAviso.isNotEmpty) gris(linkAviso),
+          ],
+        );
+
         final esencialMas = <Widget>[
           if (conServidor)
             dato('Código', info['codigo'] ?? tx(original['codigo'])),
@@ -1520,6 +1817,7 @@ Future<Map<String, dynamic>?> dialogoClienteEditar(
                     },
                   ),
           ),
+          if (conServidor && listo && red != null && !generico) linkPedido(),
         ];
         final clasificacionMas = <Widget>[
           lista('agente', 'Agente de ventas', [
@@ -1593,35 +1891,118 @@ Future<Map<String, dynamic>?> dialogoClienteEditar(
                   : info['cuenta']!,
             ),
         ];
+        final enLinea = listo && red != null;
+        Future<void> abrirExo(Map<String, dynamic>? x) async {
+          if (!puedeExo) return;
+          final cambio = await dialogoExoneracionCliente(
+            ctx,
+            red: red!,
+            cliente: tx(original['codigo']),
+            cedula: ctl['cedula']?.text.trim() ?? '',
+            tipos: exoTipos,
+            instituciones: exoInst,
+            ex: x,
+          );
+          if (cambio) await cargarExoneraciones();
+        }
+
+        Future<void> borrarExo(Map<String, dynamic> x) async {
+          final d = tx(x['ExDocumento']).isEmpty
+              ? '(sin documento)'
+              : tx(x['ExDocumento']);
+          if (!await confirmar(
+            ctx,
+            'Eliminar exoneración',
+            '¿Eliminar la exoneración $d de este cliente?',
+            'Eliminar',
+          )) {
+            return;
+          }
+          final j = await red!.post(
+            '/apis/shared/clientes/cliente_exoneracion_obtener.php',
+            {
+              'action': 'eliminar',
+              'cliente_id': tx(original['codigo']),
+              if (tx(x['Id']).isNotEmpty)
+                'exoneracion_id': tx(x['Id'])
+              else
+                'ex_documento': tx(x['ExDocumento']),
+            },
+          );
+          if (j?['success'] != true) {
+            set(
+              () => error = j == null
+                  ? 'Sin conexión: no se eliminó la exoneración'
+                  : tx(j['error']),
+            );
+            return;
+          }
+          await cargarExoneraciones();
+        }
+
         final exonerar = conAviso([
+          if (listo && !puedeExo)
+            gris('Sin permiso 309: la ficha Exonerar se ve pero no se cambia.'),
           if (listo && exoneraciones.isEmpty) gris('Sin exoneraciones.'),
           for (final x in exoneraciones)
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                border: Border.all(color: Marca.borde),
-                borderRadius: BorderRadius.circular(3),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '${tx(x['ExDocumento'])} · ${numero(x['ExPorcentajeExoneracion'])}%',
-                    style: const TextStyle(fontWeight: FontWeight.w700),
+            Material(
+              color: Colors.white,
+              child: InkWell(
+                key: Key('mcl001-exo-${tx(x['Id'])}'),
+                onTap: enLinea && puedeExo ? () => abrirExo(x) : null,
+                child: Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    border: Border.all(color: Marca.borde),
+                    borderRadius: BorderRadius.circular(3),
                   ),
-                  Text(tx(x['ExNombreInstitucion'])),
-                  gris(
-                    'Vence ${tx(x['FechaVencimiento']).split(' ').first} · '
-                    '${tx(x['TotalCabys']).isEmpty ? 0 : tx(x['TotalCabys'])} CABYS'
-                    '${tx(x['EsDefault']) == '1' ? ' · predeterminada' : ''}',
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${tx(x['ExDocumento']).isEmpty ? '(sin documento)' : tx(x['ExDocumento'])} · ${numero(x['ExPorcentajeExoneracion'])}%',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            Text(tx(x['ExNombreInstitucion'])),
+                            gris(
+                              'Vence ${tx(x['FechaVencimiento']).split(' ').first} · '
+                              '${tx(x['TotalCabys']).isEmpty ? 0 : tx(x['TotalCabys'])} CABYS'
+                              '${tx(x['EsDefault']) == '1' ? ' · predeterminada' : ''}',
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (enLinea && puedeExo)
+                        IconButton(
+                          tooltip: 'Eliminar esta exoneración',
+                          icon: const Icon(
+                            Icons.delete_outline,
+                            color: Marca.rojo,
+                          ),
+                          onPressed: () => borrarExo(x),
+                        ),
+                    ],
                   ),
-                ],
+                ),
               ),
             ),
-          if (listo)
-            gris(
-              'Para agregar o cambiar exoneraciones use FactuPOS web › Clientes.',
+          if (enLinea)
+            Tooltip(
+              message: puedeExo ? '' : 'Sin permiso 309',
+              child: OutlinedButton.icon(
+                key: const Key('mcl001-exo-nueva'),
+                onPressed: puedeExo ? () => abrirExo(null) : null,
+                icon: const Icon(Icons.add),
+                label: const Text('Nueva exoneración'),
+              ),
             ),
+          if (enLinea && puedeExo && exoneraciones.isNotEmpty)
+            gris('Toque una exoneración para cambiarla o ver sus CABYS.'),
         ]);
         final contrato = conAviso([
           campo(
@@ -1632,13 +2013,167 @@ Future<Map<String, dynamic>?> dialogoClienteEditar(
           ),
           campo('detalle_contrato', 'Detalle de contrato', soloLectura: !listo),
         ]);
+        Future<void> borrarComision(String g) async {
+          if (!await confirmar(
+            ctx,
+            'Eliminar descuento',
+            '¿Eliminar el descuento del grupo $g?',
+            'Eliminar',
+          )) {
+            return;
+          }
+          final j = await red!.post(
+            '/apis/shared/clientes/cliente_comisiones_guardar.php',
+            {
+              'action': 'eliminar',
+              'cliente_id': tx(original['codigo']),
+              'cod_grupo': g,
+            },
+          );
+          if (j?['success'] != true) {
+            set(
+              () => error = j == null
+                  ? 'Sin conexión: no se eliminó'
+                  : tx(j['error']),
+            );
+            return;
+          }
+          await cargarComisiones();
+        }
+
         final comisiones = conAviso([
           lista('tipo_comision', 'Tipo de comisión', const [
             ('R', 'R - Retenido'),
             ('E', 'E - Entregado'),
           ], ninguno: 'Sin comisión'),
+          if (conServidor && listo) ...[
+            const Text(
+              'Descuento por grupo de artículo',
+              style: TextStyle(fontWeight: FontWeight.w700),
+            ),
+            if (comisionesLista.isEmpty) gris('Sin registros.'),
+            for (final r in comisionesLista)
+              Container(
+                padding: const EdgeInsets.fromLTRB(8, 4, 0, 4),
+                decoration: BoxDecoration(
+                  border: Border.all(color: Marca.borde),
+                  borderRadius: BorderRadius.circular(3),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${tx(r['Cod_Grupo'])} · ${tx(r['GrupoNombre'])}',
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                          gris(
+                            '0-30 d: ${numero(r['d030'])}% · 30-60 d: ${numero(r['D3060'])}% · +60 d: ${numero(r['D60'])}%',
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (red != null)
+                      IconButton(
+                        tooltip: 'Eliminar',
+                        icon: const Icon(
+                          Icons.delete_outline,
+                          color: Marca.rojo,
+                        ),
+                        onPressed: () => borrarComision(tx(r['Cod_Grupo'])),
+                      ),
+                  ],
+                ),
+              ),
+            if (red != null)
+              OutlinedButton.icon(
+                key: const Key('mcl001-com-agregar'),
+                onPressed: grupos.isEmpty
+                    ? null
+                    : () async {
+                        if (await dialogoComisionCliente(
+                          ctx,
+                          red: red,
+                          cliente: tx(original['codigo']),
+                          grupos: grupos,
+                        )) {
+                          await cargarComisiones();
+                        }
+                      },
+                icon: const Icon(Icons.add),
+                label: const Text('Agregar descuento por grupo'),
+              ),
+          ],
         ]);
+        Future<void> agregarBita() async {
+          final ev = bitaEvento.text.trim();
+          if (ev.isEmpty) return;
+          final tipo = bitaTipo.text.trim().isEmpty
+              ? 'GENERAL'
+              : bitaTipo.text.trim();
+          final j = await red!.post(
+            '/apis/shared/clientes/cliente_bitacora_agregar.php',
+            {'cliente_id': tx(original['codigo']), 'evento': ev, 'tipo': tipo},
+          );
+          if (j?['success'] != true) {
+            set(
+              () => error = j == null
+                  ? 'Sin conexión: no se agregó a la bitácora'
+                  : tx(j['error']),
+            );
+            return;
+          }
+          bitaEvento.clear();
+          await cargarBitacora();
+        }
+
         final bita = conAviso([
+          if (listo && red != null) ...[
+            TextField(
+              key: const Key('mcl001-bita-evento'),
+              controller: bitaEvento,
+              maxLines: 3,
+              minLines: 1,
+              decoration: const InputDecoration(
+                labelText: 'Nuevo registro',
+                hintText: 'Ej: Llamó para pedir estado de cuenta',
+              ),
+            ),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    key: const Key('mcl001-bita-tipo'),
+                    controller: bitaTipo,
+                    textCapitalization: TextCapitalization.characters,
+                    decoration: InputDecoration(
+                      labelText: 'Tipo',
+                      suffixIcon: tiposBita.isEmpty
+                          ? null
+                          : PopupMenuButton<String>(
+                              tooltip: 'Elegir',
+                              icon: const Icon(Icons.arrow_drop_down),
+                              itemBuilder: (_) => [
+                                for (final t in tiposBita)
+                                  PopupMenuItem(value: t, child: Text(t)),
+                              ],
+                              onSelected: (t) => set(() => bitaTipo.text = t),
+                            ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                FilledButton.icon(
+                  key: const Key('mcl001-bita-agregar'),
+                  onPressed: agregarBita,
+                  icon: const Icon(Icons.add),
+                  label: const Text('Agregar'),
+                ),
+              ],
+            ),
+          ],
           if (listo && bitacora.isEmpty) gris('Sin registros.'),
           for (final r in bitacora.take(40))
             Column(
@@ -1981,7 +2516,14 @@ Future<Map<String, dynamic>?> dialogoClienteEditar(
       },
     ),
   );
-  abierto.whenComplete(() => refrescar = null);
+  abierto.whenComplete(() {
+    refrescar = null;
+    // Con demora: la ventana todavía anima al cerrarse.
+    Future<void>.delayed(const Duration(seconds: 1), () {
+      bitaEvento.dispose();
+      bitaTipo.dispose();
+    });
+  });
   return abierto;
 }
 
@@ -1991,7 +2533,12 @@ Future<(String, Map<String, dynamic>?)?> dialogoExoneracion(
   required Documento doc,
   required List<int> indices,
   required bool todas,
+
+  /// 'todo' = la ventana de FactuDesk (Quitar + Aplicar) · 'ver' = Vista previa (solo Cerrar) · 'aplicar' = sin Quitar
+  /// (FactuMóvil separa las tres como la web, MV-OPC).
+  String modo = 'todo',
 }) {
+  final angosto = MediaQuery.sizeOf(context).width < 600;
   final lista = doc.exoneracionesCliente();
   final mapa = doc.cabysExonerados();
   Map<String, dynamic>? elegida =
@@ -2003,14 +2550,17 @@ Future<(String, Map<String, dynamic>?)?> dialogoExoneracion(
         final plan = doc.exoneracionPlan(indices, elegida);
         final ok = plan.where((r) => r.exo != null).length;
         return AlertDialog(
+          insetPadding: angosto
+              ? const EdgeInsets.symmetric(horizontal: 10, vertical: 24)
+              : null,
           title: tituloDialogo(
-            'Exoneración',
+            modo == 'ver' ? 'Vista previa exoneración' : 'Exoneración',
             codigo: 'MV-106',
             icono: Icons.verified_user_outlined,
           ),
           content: SizedBox(
             width: 820,
-            height: 520,
+            height: angosto ? 560 : 520,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -2084,10 +2634,34 @@ Future<(String, Map<String, dynamic>?)?> dialogoExoneracion(
                       return ListTile(
                         dense: true,
                         title: Text('${r.codigo} · ${r.nombre}'),
-                        subtitle: Text(
-                          'CABYS ${r.cabys.isEmpty ? '—' : r.cabys} · IVA ${fmt(l.tarifa, 0)}%',
-                        ),
-                        trailing: r.exo != null
+                        subtitle: angosto
+                            ? Text.rich(
+                                TextSpan(
+                                  children: [
+                                    TextSpan(
+                                      text:
+                                          'CABYS ${r.cabys.isEmpty ? '—' : r.cabys} · IVA ${fmt(l.tarifa, 0)}%\n',
+                                    ),
+                                    TextSpan(
+                                      text: r.exo != null
+                                          ? '✔ ${fmt(r.porcentaje)}% · doc ${r.exo!['documento']}'
+                                          : '✖ ${r.motivo}',
+                                      style: TextStyle(
+                                        color: r.exo != null
+                                            ? Marca.verde
+                                            : Marca.rojo,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              )
+                            : Text(
+                                'CABYS ${r.cabys.isEmpty ? '—' : r.cabys} · IVA ${fmt(l.tarifa, 0)}%',
+                              ),
+                        trailing: angosto
+                            ? null
+                            : r.exo != null
                             ? Text(
                                 '✔ ${fmt(r.porcentaje)}% · doc ${r.exo!['documento']}',
                                 style: const TextStyle(
@@ -2113,19 +2687,21 @@ Future<(String, Map<String, dynamic>?)?> dialogoExoneracion(
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancelar'),
+              child: Text(modo == 'ver' ? 'Cerrar' : 'Cancelar'),
             ),
-            OutlinedButton(
-              onPressed: () => Navigator.pop(ctx, ('quitar', null)),
-              child: const Text('Quitar exoneración'),
-            ),
-            FilledButton.icon(
-              onPressed: ok == 0
-                  ? null
-                  : () => Navigator.pop(ctx, ('aplicar', elegida)),
-              icon: const Icon(Icons.verified_user_outlined),
-              label: Text('Aplicar a $ok de ${plan.length}'),
-            ),
+            if (modo == 'todo')
+              OutlinedButton(
+                onPressed: () => Navigator.pop(ctx, ('quitar', null)),
+                child: const Text('Quitar exoneración'),
+              ),
+            if (modo != 'ver')
+              FilledButton.icon(
+                onPressed: ok == 0
+                    ? null
+                    : () => Navigator.pop(ctx, ('aplicar', elegida)),
+                icon: const Icon(Icons.verified_user_outlined),
+                label: Text('Aplicar a $ok de ${plan.length}'),
+              ),
           ],
         );
       },

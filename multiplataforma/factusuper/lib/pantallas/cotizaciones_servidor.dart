@@ -15,8 +15,10 @@ const _rutaCotServidor =
 class _CotServidor extends StatefulWidget {
   final String llave, cajero, filtro;
   final bool pedidos;
+  final Map<String, String> vendedores;
   const _CotServidor({
     super.key,
+    this.vendedores = const {},
     required this.llave,
     required this.cajero,
     required this.filtro,
@@ -29,6 +31,9 @@ class _CotServidor extends StatefulWidget {
 class _EstadoCotServidor extends State<_CotServidor> {
   bool _cargando = true, _todas = false, _puedeOtros = true, _puedeAbrir = true;
   String _error = '';
+  DateTime? _desde,
+      _hasta; // null = lo de siempre del servidor (últimos 3 meses)
+  String _vendedor = ''; // '' = todos (con «Todas»)
   List<Map<String, dynamic>> _items = const [];
   Conexion? _con;
   Timer? _espera;
@@ -40,6 +45,98 @@ class _EstadoCotServidor extends State<_CotServidor> {
   static String _corto(Object? n) {
     final s = _t(n).replaceFirst(RegExp(r'^0+'), '');
     return s.isEmpty ? _t(n) : s;
+  }
+
+  static String _ymd(DateTime d) =>
+      '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+  Future<void> _elegirFechas() async {
+    final n = DateTime.now();
+    final hoy = DateTime(n.year, n.month, n.day);
+    final r = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(n.year - 5),
+      lastDate: hoy,
+      initialDateRange: DateTimeRange(
+        start: _desde ?? DateTime(hoy.year, hoy.month),
+        end: _hasta ?? hoy,
+      ),
+      helpText: 'Desde / hasta',
+      saveText: 'Aplicar',
+    );
+    if (r == null || !mounted) return;
+    setState(() {
+      _desde = r.start;
+      _hasta = r.end;
+    });
+    _cargar();
+  }
+
+  /// Desde/Hasta y Vendedor (los filtros de la web).
+  Widget _filtroFechasVendedor() {
+    final vendedores = widget.vendedores.entries.toList()
+      ..sort((a, b) => a.value.toLowerCase().compareTo(b.value.toLowerCase()));
+    final rango = _desde == null
+        ? 'Desde / hasta: últimos 3 meses'
+        : '${_fecha(_ymd(_desde!))} al ${_fecha(_ymd(_hasta!))}';
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  key: const Key('cot-fechas'),
+                  onPressed: _elegirFechas,
+                  icon: const Icon(Icons.date_range, size: 18),
+                  label: Text(rango, overflow: TextOverflow.ellipsis),
+                ),
+              ),
+              if (_desde != null)
+                IconButton(
+                  key: const Key('cot-fechas-quitar'),
+                  tooltip: 'Quitar las fechas',
+                  icon: const Icon(Icons.close),
+                  onPressed: () {
+                    setState(() => _desde = _hasta = null);
+                    _cargar();
+                  },
+                ),
+            ],
+          ),
+          if (!widget.pedidos && _todas && vendedores.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            DropdownButtonFormField<String>(
+              key: ValueKey('cot-vendedor-$_vendedor'),
+              initialValue: _vendedor,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                isDense: true,
+                labelText: 'Vendedor',
+                prefixIcon: Icon(Icons.badge_outlined, size: 20),
+              ),
+              items: [
+                const DropdownMenuItem(value: '', child: Text('Todos')),
+                for (final e in vendedores)
+                  DropdownMenuItem(
+                    value: e.key,
+                    child: Text(
+                      '${e.value} (${e.key})',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+              ],
+              onChanged: (v) {
+                setState(() => _vendedor = v ?? '');
+                _cargar();
+              },
+            ),
+          ],
+        ],
+      ),
+    );
   }
 
   static String _fecha(Object? f) {
@@ -83,7 +180,9 @@ class _EstadoCotServidor extends State<_CotServidor> {
         '$_rutaCotServidor?paso=${widget.pedidos ? 'pedidos' : 'listar'}',
         {
           'q': widget.filtro,
-          if (!widget.pedidos) 'usuario': _todas ? '' : widget.cajero,
+          if (!widget.pedidos) 'usuario': _todas ? _vendedor : widget.cajero,
+          if (_desde != null) 'desde': _ymd(_desde!),
+          if (_hasta != null) 'hasta': _ymd(_hasta!),
         },
         espera: const Duration(seconds: 20),
       );
@@ -162,6 +261,7 @@ class _EstadoCotServidor extends State<_CotServidor> {
         padding: const EdgeInsets.fromLTRB(10, 4, 10, 24),
         children: [
           if (!widget.pedidos) _filtroUsuario(),
+          _filtroFechasVendedor(),
           if (_cargando)
             const Padding(
               padding: EdgeInsets.all(30),
@@ -175,7 +275,9 @@ class _EstadoCotServidor extends State<_CotServidor> {
                   ? 'No se encontró «${widget.filtro}»'
                   : widget.pedidos
                   ? 'Sin pedidos'
-                  : 'Sin cotizaciones guardadas en el servidor (últimos 3 meses)',
+                  : _desde == null
+                  ? 'Sin cotizaciones guardadas en el servidor (últimos 3 meses)'
+                  : 'Sin cotizaciones en esas fechas',
             )
           else ...[
             Padding(
@@ -250,7 +352,10 @@ class _EstadoCotServidor extends State<_CotServidor> {
 
     void elegir(bool v) {
       if (v == _todas) return;
-      setState(() => _todas = v);
+      setState(() {
+        _todas = v;
+        if (!v) _vendedor = '';
+      });
       _cargar();
     }
 

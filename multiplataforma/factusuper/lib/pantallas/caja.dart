@@ -57,6 +57,8 @@ part 'estado_cuenta_movil.dart';
 part 'opciones_movil.dart';
 part 'precio_movil.dart';
 part 'cotizaciones_servidor.dart';
+part 'imagenes_movil.dart';
+part 'articulo_nuevo_movil.dart';
 part 'existencias_movil.dart';
 part 'prevalidar_movil.dart';
 part 'lotes_movil.dart';
@@ -106,6 +108,12 @@ class _EstadoCaja extends State<PantallaCaja> {
 
   /// FactuMóvil: existencias por bodega pedidas al servidor (solo en memoria, 60 s).
   late final _Existencias _fmExist = _Existencias(
+    widget.config.llave,
+    widget.cajero.usuario,
+  );
+
+  /// FactuMóvil: fotos de los artículos («Mostrar imágenes al buscar»), solo en memoria.
+  late final _Imagenes _fmImg = _Imagenes(
     widget.config.llave,
     widget.cajero.usuario,
   );
@@ -1358,6 +1366,7 @@ class _EstadoCaja extends State<PantallaCaja> {
         ? await Navigator.of(context).push<(String, String)>(
             MaterialPageRoute(
               builder: (_) => _CotizacionesMovil(
+                vendedores: widget.cajeros.todos(),
                 lista: _espera,
                 puedeBorrar: doc.tienePermiso('060'),
                 llave: widget.config.llave,
@@ -1588,10 +1597,30 @@ class _EstadoCaja extends State<PantallaCaja> {
   }
 
   // ── MV-106 · Exoneración: a las líneas MARCADAS; si no hay ninguna marcada, a todas (y se dice) ──
-  Future<void> _exoneracion() async {
+  /// [modo]: 'todo' (FactuDesk) · 'ver' / 'aplicar' / 'quitar' (FactuMóvil, los tres botones de MV-OPC de la web).
+  Future<void> _exoneracion({String modo = 'todo'}) async {
     _cerrarOpciones();
     if (doc.lineas.isEmpty)
       return _aviso('La venta no tiene artículos.', error: true);
+    if (modo == 'quitar') {
+      final marcadas = _marcadas.where((i) => i < doc.lineas.length).toList();
+      final indices = marcadas.isEmpty
+          ? [for (var i = 0; i < doc.lineas.length; i++) i]
+          : marcadas;
+      final con = indices.where((i) => doc.lineas[i].exo != null).length;
+      if (con == 0) return _aviso('Esas líneas no tenían exoneración');
+      final ok = await confirmar(
+        context,
+        'Quitar exoneración',
+        '¿Quitar la exoneración de $con ${con == 1 ? 'línea' : 'líneas'}${marcadas.isEmpty ? '' : ' marcadas'}? El IVA vuelve a cobrarse completo.',
+        'Quitar',
+      );
+      if (!ok || !mounted) return _foco();
+      var n = 0;
+      _cambio(() => n = doc.exoneracionQuitar(indices));
+      _aviso('Exoneración quitada de $n líneas');
+      return _foco();
+    }
     final cod = '${doc.cliente['codigo'] ?? ''}';
     if (cod.isEmpty || cod.toUpperCase() == 'SN') {
       return _aviso('Elija el cliente (F3) antes de exonerar.', error: true);
@@ -1613,6 +1642,7 @@ class _EstadoCaja extends State<PantallaCaja> {
       doc: doc,
       indices: indices,
       todas: todas,
+      modo: modo,
     );
     if (r == null) return _foco();
     if (r.$1 == 'aplicar') {
@@ -1984,6 +2014,21 @@ class _EstadoCaja extends State<PantallaCaja> {
                             ? 'P1…P${widget.datos.nivelesPrecio.isEmpty ? 1 : widget.datos.nivelesPrecio.last} a todas las líneas'
                             : 'Sin permiso para cambiar tipo de precio (034)',
                       ),
+                      accion(
+                        Icons.warehouse_outlined,
+                        'Bodega del documento',
+                        doc.lineas.isEmpty ||
+                                !doc.tienePermiso('033') ||
+                                widget.datos.bodegaAtadaEstacion ||
+                                widget.datos.bodegas.isEmpty
+                            ? null
+                            : () => y(_fmBodegaTodas),
+                        ayuda: widget.datos.bodegaAtadaEstacion
+                            ? 'La bodega está atada a la estación (parámetro 251)'
+                            : doc.tienePermiso('033')
+                            ? 'Una bodega a todas las líneas (o a las marcadas)'
+                            : 'Sin permiso para cambiar la bodega (033)',
+                      ),
                     ] else
                       accion(
                         Icons.percent,
@@ -1999,13 +2044,40 @@ class _EstadoCaja extends State<PantallaCaja> {
                           : () => y(() => _guardarProforma(cotizacion: true)),
                       ayuda: 'Guardar como cotización en este equipo e imprimirla para el cliente',
                     ),
-                    accion(
-                      Icons.verified_user_outlined,
-                      'Exoneración',
-                      doc.lineas.isEmpty ? null : _exoneracion,
-                      ayuda:
-                          'Exonerar las líneas marcadas (igual que FactuDesk)',
-                    ),
+                    if (!movil)
+                      accion(
+                        Icons.verified_user_outlined,
+                        'Exoneración',
+                        doc.lineas.isEmpty ? null : _exoneracion,
+                        ayuda: 'Exonerar las líneas marcadas (igual que FactuDesk)',
+                      )
+                    else ...[
+                      // FactuMóvil: las tres de MV-OPC de la web.
+                      accion(
+                        Icons.visibility_outlined,
+                        'Vista previa exoneración',
+                        doc.lineas.isEmpty
+                            ? null
+                            : () => _exoneracion(modo: 'ver'),
+                        ayuda: 'Qué líneas califican y con qué exoneración, sin aplicar nada',
+                      ),
+                      accion(
+                        Icons.verified_user_outlined,
+                        'Aplicar exoneración',
+                        doc.lineas.isEmpty
+                            ? null
+                            : () => _exoneracion(modo: 'aplicar'),
+                        ayuda: 'Exonerar las líneas marcadas (o todas si no hay ninguna marcada)',
+                      ),
+                      accion(
+                        Icons.remove_moderator_outlined,
+                        'Quitar exoneración',
+                        doc.lineas.isEmpty
+                            ? null
+                            : () => _exoneracion(modo: 'quitar'),
+                        ayuda: 'Volver a cobrar el IVA completo',
+                      ),
+                    ],
                     accion(
                       Icons.stars_outlined,
                       'Usar puntos',
@@ -2032,6 +2104,12 @@ class _EstadoCaja extends State<PantallaCaja> {
                       'Impresora',
                       _impresoraEquipo,
                       ayuda: 'FactuPOS Print de este equipo: estado, prueba e impresora Bluetooth',
+                    ),
+                    accion(
+                      Icons.tune,
+                      'Configuración de estación',
+                      _configEstacion,
+                      ayuda: 'Bodega, caja, tipo de precio e impresoras de su estación (permiso 130 u 840) — necesita internet',
                     ),
                     accion(
                       Icons.calculate_outlined,
@@ -3165,6 +3243,7 @@ class _EstadoCaja extends State<PantallaCaja> {
       monedas: _monedas,
       guardar: (v) => _clientes.crear(v, widget.cajero.usuario),
       servidor: _servidorGet,
+      servidorPost: _servidorPost,
       agentes: widget.cajeros.todos(),
       movil: sabor.esMovil,
       consultarCedula: _consultarCedula,
@@ -3213,11 +3292,36 @@ class _EstadoCaja extends State<PantallaCaja> {
       cajero: widget.cajero.usuario,
     );
     try {
-      return await con.get(
-        ruta,
-        query: q,
-        espera: const Duration(seconds: 10),
-      );
+      return await con.get(ruta, query: q, espera: const Duration(seconds: 10));
+    } catch (_) {
+      return null;
+    } finally {
+      con.cerrar();
+    }
+  }
+
+  /// POST con la llave para las fichas de MCL-001 (#3957): formulario como la web (las listas viajan en JSON), o JSON.
+  Future<Map<String, dynamic>?> _servidorPost(
+    String ruta,
+    Map<String, dynamic> campos, {
+    bool json = false,
+  }) async {
+    final con = Conexion(
+      llave: widget.config.llave,
+      cajero: widget.cajero.usuario,
+    );
+    try {
+      if (json) {
+        return await con.post(
+          ruta,
+          campos,
+          espera: const Duration(seconds: 20),
+        );
+      }
+      return await con.postForm(ruta, {
+        for (final e in campos.entries)
+          e.key: e.value is String ? e.value as String : jsonEncode(e.value),
+      }, espera: const Duration(seconds: 20));
     } catch (_) {
       return null;
     } finally {
@@ -3249,6 +3353,7 @@ class _EstadoCaja extends State<PantallaCaja> {
       monedas: _monedas,
       guardar: (v) => _clientes.editar(cod, v, widget.cajero.usuario),
       servidor: _servidorGet,
+      servidorPost: _servidorPost,
       agentes: widget.cajeros.todos(),
       movil: sabor.esMovil,
     );
