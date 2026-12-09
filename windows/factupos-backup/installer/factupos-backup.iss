@@ -35,6 +35,14 @@ AppSupportURL={#MyAppURL}
 DefaultDirName={autopf}\{#MyAppId}
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
+; #4309 (dueño, 9-dic-2026): sin «Siguiente, Siguiente». Al abrir el Setup se instala solo
+; (solo se ve la barra de avance, en español), deja el ícono en el Escritorio y abre la app.
+DisableWelcomePage=yes
+DisableDirPage=yes
+DisableReadyPage=yes
+DisableFinishedPage=yes
+ShowLanguageDialog=no
+LanguageDetectionMethod=none
 OutputDir=Output
 OutputBaseFilename=Factupos-Backup
 Compression=lzma2
@@ -49,9 +57,6 @@ UninstallDisplayIcon={app}\{#MyAppExe}
 [Languages]
 Name: "es"; MessagesFile: "compiler:Languages\Spanish.isl"
 
-[Tasks]
-Name: "desktopicon"; Description: "Crear acceso directo en el Escritorio"; Flags: unchecked
-
 [Files]
 ; Los .exe los genera el job build (PyInstaller); el workflow los copia junto
 ; al .iss. config.example.json + LEEME.txt vienen del repo (carpeta backup/).
@@ -64,7 +69,7 @@ Source: "..\config.example.json"; DestDir: "{app}"; DestName: "config.json"; Fla
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExe}"; WorkingDir: "{app}"
 Name: "{group}\Desinstalar {#MyAppName}"; Filename: "{uninstallexe}"
-Name: "{commondesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExe}"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{commondesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExe}"; WorkingDir: "{app}"
 
 [Run]
 ; Permiso Modify al grupo Usuarios (SID *S-1-5-32-545) sobre la carpeta: la app
@@ -75,7 +80,7 @@ Filename: "{sys}\icacls.exe"; Parameters: """{app}"" /grant *S-1-5-32-545:(OI)(C
 ; Lanzar la GUI al terminar para que el admin configure el servidor SQL.
 Filename: "{app}\{#MyAppExe}"; WorkingDir: "{app}"; \
     Description: "Abrir {#MyAppName} para configurar"; \
-    Flags: nowait postinstall skipifsilent
+    Flags: nowait skipifsilent
 
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/f /im {#MyAppExe}"; \

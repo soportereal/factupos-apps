@@ -30,7 +30,14 @@ AppPublisherURL={#MyAppURL}
 DefaultDirName={localappdata}\Programs\{#MyAppName}
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
+; #4309 (dueño, 9-dic-2026): sin «Siguiente, Siguiente». Al abrir el Setup se instala solo
+; (solo se ve la barra de avance, en español), deja el ícono en el Escritorio y abre la app.
+DisableWelcomePage=yes
 DisableDirPage=yes
+DisableReadyPage=yes
+DisableFinishedPage=yes
+ShowLanguageDialog=no
+LanguageDetectionMethod=none
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -58,6 +65,6 @@ Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
 Name: "{group}\Desinstalar {#MyAppName}"; Filename: "{uninstallexe}"
 
 [Run]
-Filename: "{app}\{#MyAppExeName}"; Description: "Abrir {#MyAppName}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#MyAppExeName}"; Description: "Abrir {#MyAppName}"; Flags: nowait skipifsilent
 ; Actualización desde la propia app (corre en silencio, /SILENT): al terminar la vuelve a abrir sola.
 Filename: "{app}\{#MyAppExeName}"; Flags: nowait; Check: WizardSilent

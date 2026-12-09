@@ -8,7 +8,9 @@
 ;    actualizar sola sin pedir permiso. Lo que pide administrador son los
 ;    instaladores de las otras apps, y esos lo piden ellos mismos.
 ;  - Deja accesos en el Escritorio y en el menú Inicio.
-;  - Al actualizarse sola corre en /SILENT y se vuelve a abrir (ver [Run]).
+;  - 1.0.8 (#4309, dueño): SIN «Siguiente, Siguiente». Al abrir el Setup se instala solo
+;    (solo se ve la barra de avance, en español) y al terminar abre la app. Igual que
+;    cuando se actualiza sola (/SILENT): también se vuelve a abrir (ver [Run]).
 ;
 ;  Se COMPILA solo en GitHub Actions — .github/workflows/aplicaciones.yml.
 ; ============================================================================
@@ -17,7 +19,7 @@
 ; 1.0.5: se llama «FactuPOS Apps», igual que la de Linux (dueño). La CARPETA, el .exe, el AppId
 ; y el candado siguen con el nombre viejo: así la actualización cae encima de la instalación de siempre.
 #define MyAppDir "Aplicaciones FactuPOS"
-#define MyAppVersion "1.0.7"
+#define MyAppVersion "1.0.8"
 #define MyAppPublisher "Soporte Real SRL"
 #define MyAppURL "https://soportereal.com"
 #define MyAppExeName "Aplicaciones-FactuPOS.exe"
@@ -32,6 +34,14 @@ DefaultDirName={localappdata}\Programs\{#MyAppDir}
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
 DisableDirPage=yes
+; 1.0.8 (#4309): ninguna pantalla para hacer clic — ni «Listo para instalar» ni «Finalizar».
+; Con todas las páginas apagadas el asistente arranca directo en la barra de avance.
+DisableWelcomePage=yes
+DisableReadyPage=yes
+DisableFinishedPage=yes
+; Siempre en español, sin preguntar el idioma ni seguir el de Windows.
+ShowLanguageDialog=no
+LanguageDetectionMethod=none
 PrivilegesRequired=lowest
 OutputDir=Output
 OutputBaseFilename=Aplicaciones-FactuPOS-Setup
@@ -62,10 +72,9 @@ Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
 Name: "{group}\Desinstalar {#MyAppName}"; Filename: "{uninstallexe}"
 
 [Run]
-; Instalación normal: casilla «Abrir ahora» al terminar.
-Filename: "{app}\{#MyAppExeName}"; Description: "Abrir {#MyAppName}"; Flags: nowait postinstall skipifsilent
-; Actualización silenciosa (la lanza la propia app): se reabre sola.
-Filename: "{app}\{#MyAppExeName}"; Flags: nowait skipifnotsilent
+; 1.0.8 (#4309): al terminar se abre SIEMPRE, sin casilla — tanto al instalar a mano como cuando
+; la propia app se actualiza sola en /SILENT (antes eran dos renglones: casilla y reapertura).
+Filename: "{app}\{#MyAppExeName}"; Flags: nowait
 
 [Code]
 // 1.0.3: la app se actualiza sola lanzando este instalador y cerrándose. Antes el instalador

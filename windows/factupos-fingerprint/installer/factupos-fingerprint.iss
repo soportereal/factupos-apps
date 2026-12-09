@@ -42,6 +42,14 @@ AppSupportURL={#MyAppURL}
 DefaultDirName={autopf}\{#MyAppId}
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
+; #4309 (dueño, 9-dic-2026): sin «Siguiente, Siguiente». Al abrir el Setup se instala solo
+; (solo se ve la barra de avance, en español), deja el ícono en el Escritorio y abre la app.
+DisableWelcomePage=yes
+DisableDirPage=yes
+DisableReadyPage=yes
+DisableFinishedPage=yes
+ShowLanguageDialog=no
+LanguageDetectionMethod=none
 OutputDir=Output
 OutputBaseFilename=Factupos-Fingerprint-x64
 Compression=lzma2
@@ -55,9 +63,6 @@ UninstallDisplayIcon={app}\{#MyAppKiosk}
 
 [Languages]
 Name: "es"; MessagesFile: "compiler:Languages\Spanish.isl"
-
-[Tasks]
-Name: "startmenu"; Description: "Crear accesos directos en el menu Inicio"; GroupDescription: "Accesos directos:"
 
 [Dirs]
 ; Carpetas de datos del servicio (con permiso de escritura via icacls abajo).
@@ -78,8 +83,10 @@ Source: "fp\config.json";   DestDir: "{app}"; Flags: onlyifdoesntexist
 Source: "fp\token.conf";    DestDir: "{app}"; Flags: onlyifdoesntexist
 
 [Icons]
-Name: "{group}\{#MyAppName} (Marcaje)"; Filename: "wscript.exe"; Parameters: """{app}\{#MyAppVbs}"""; WorkingDir: "{app}"; Tasks: startmenu
-Name: "{group}\Desinstalar {#MyAppName}"; Filename: "{uninstallexe}"; Tasks: startmenu
+Name: "{group}\{#MyAppName} (Marcaje)"; Filename: "wscript.exe"; Parameters: """{app}\{#MyAppVbs}"""; WorkingDir: "{app}"
+; #4309: ícono en el Escritorio, siempre.
+Name: "{autodesktop}\{#MyAppName} (Marcaje)"; Filename: "wscript.exe"; Parameters: """{app}\{#MyAppVbs}"""; WorkingDir: "{app}"; IconFilename: "{app}\{#MyAppKiosk}"
+Name: "{group}\Desinstalar {#MyAppName}"; Filename: "{uninstallexe}"
 
 [Registry]
 ; Autostart OCULTO al iniciar sesion: wscript lanza el .vbs (sin ventana negra),
@@ -98,7 +105,7 @@ Filename: "{sys}\icacls.exe"; Parameters: """{app}"" /grant *S-1-5-32-545:(OI)(C
 ; Arrancar ahora (oculto). El servicio levanta el kiosko.
 Filename: "wscript.exe"; Parameters: """{app}\{#MyAppVbs}"""; WorkingDir: "{app}"; \
     Description: "Iniciar {#MyAppName} ahora"; \
-    Flags: nowait postinstall skipifsilent
+    Flags: nowait skipifsilent
 
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/f /im {#MyAppSvc}"; \

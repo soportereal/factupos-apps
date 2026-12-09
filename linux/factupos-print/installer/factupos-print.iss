@@ -41,6 +41,14 @@ AppSupportURL={#MyAppURL}
 DefaultDirName={autopf}\{#MyAppId}
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
+; #4309 (dueño, 9-dic-2026): sin «Siguiente, Siguiente». Al abrir el Setup se instala solo
+; (solo se ve la barra de avance, en español), deja el ícono en el Escritorio y abre la app.
+DisableWelcomePage=yes
+DisableDirPage=yes
+DisableReadyPage=yes
+DisableFinishedPage=yes
+ShowLanguageDialog=no
+LanguageDetectionMethod=none
 OutputDir=Output
 ; Nombre del instalador SIN version, por arquitectura: Factupos-Print-x64.exe / -x86.exe
 OutputBaseFilename=Factupos-Print-{#ARCH}
@@ -61,9 +69,6 @@ SetupIconFile=factupos-print.ico
 [Languages]
 Name: "es"; MessagesFile: "compiler:Languages\Spanish.isl"
 
-[Tasks]
-Name: "startmenu"; Description: "Crear acceso directo en el menu Inicio"; GroupDescription: "Accesos directos:"; Flags: unchecked
-
 [Files]
 ; El .exe de la arquitectura correspondiente (lo genera PyInstaller; el workflow
 ; los copia junto a este .iss). Se instala con el nombre fijo factupos-print.exe
@@ -79,8 +84,10 @@ Source: "FactuPOS_Print-x86.exe"; DestDir: "{app}"; DestName: "{#MyAppExeName}";
 #endif
 
 [Icons]
-Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Tasks: startmenu
-Name: "{group}\Desinstalar {#MyAppName}"; Filename: "{uninstallexe}"; Tasks: startmenu
+Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"
+; #4309: ícono en el Escritorio, siempre.
+Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"
+Name: "{group}\Desinstalar {#MyAppName}"; Filename: "{uninstallexe}"
 
 [Registry]
 ; Autostart para TODOS los usuarios al iniciar sesion Windows, OCULTO (--hidden).
@@ -99,7 +106,7 @@ Filename: "{sys}\icacls.exe"; Parameters: """{app}"" /grant *S-1-5-32-545:(OI)(C
 ; Arrancar ahora (oculto en la bandeja), al terminar la instalacion.
 Filename: "{app}\{#MyAppExeName}"; Parameters: "--hidden"; \
     Description: "Iniciar {#MyAppName} ahora"; \
-    Flags: nowait postinstall skipifsilent
+    Flags: nowait skipifsilent
 
 [UninstallRun]
 ; Cerrar el proceso antes de desinstalar (si esta corriendo).
