@@ -17,7 +17,7 @@
 ; 1.0.5: se llama «FactuPOS Apps», igual que la de Linux (dueño). La CARPETA, el .exe, el AppId
 ; y el candado siguen con el nombre viejo: así la actualización cae encima de la instalación de siempre.
 #define MyAppDir "Aplicaciones FactuPOS"
-#define MyAppVersion "1.0.6"
+#define MyAppVersion "1.0.7"
 #define MyAppPublisher "Soporte Real SRL"
 #define MyAppURL "https://soportereal.com"
 #define MyAppExeName "Aplicaciones-FactuPOS.exe"

@@ -21,6 +21,7 @@ import ctypes
 import json
 import os
 import re
+import ssl
 import sys
 import tempfile
 import threading
@@ -31,7 +32,7 @@ from ctypes import wintypes
 import tkinter as tk
 from tkinter import ttk, messagebox
 
-VERSION = "1.0.6"
+VERSION = "1.0.7"
 CATALOGO_URL = "https://soportereal.com/descarga/catalogo.php"
 AGENTE = "FactuPOS-Aplicaciones/" + VERSION   # sin «Mozilla»: el servidor deja pasar a las apps
 CARPETA = os.path.join(tempfile.gettempdir(), "FactuPOS-Aplicaciones")
@@ -179,9 +180,28 @@ def instalar_archivo(app, ruta):
 
 # ─────────────── Descargas ───────────────
 
+def contexto_ssl():
+    """Raíces de Windows + las de certifi (van dentro del .exe).
+
+    #4284: Python solo ve las raíces que YA están en el almacén de Windows; un Windows recién
+    instalado no baja la ISRG Root (Let's Encrypt) hasta que algo se la pide, y la lista daba
+    CERTIFICATE_VERIFY_FAILED. Con certifi la app trae sus propias raíces y no depende de eso.
+    """
+    ctx = ssl.create_default_context()
+    try:
+        import certifi
+        ctx.load_verify_locations(certifi.where())
+    except Exception:
+        pass
+    return ctx
+
+
+SSL_CTX = contexto_ssl()
+
+
 def bajar_json(url):
     req = urllib.request.Request(url, headers={"User-Agent": AGENTE})
-    with urllib.request.urlopen(req, timeout=20) as r:
+    with urllib.request.urlopen(req, timeout=20, context=SSL_CTX) as r:
         return json.loads(r.read().decode("utf-8"))
 
 
@@ -192,7 +212,7 @@ def bajar_archivo(url, avance):
     destino = os.path.join(CARPETA, nombre)
     parcial = destino + ".parcial"
     req = urllib.request.Request(url, headers={"User-Agent": AGENTE})
-    with urllib.request.urlopen(req, timeout=30) as r, open(parcial, "wb") as f:
+    with urllib.request.urlopen(req, timeout=30, context=SSL_CTX) as r, open(parcial, "wb") as f:
         total = int(r.headers.get("Content-Length") or 0)
         hecho = 0
         while True:
