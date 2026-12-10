@@ -50,8 +50,8 @@ except Exception:
     print("ERROR: este programa necesita Tkinter (viene con el instalador estandar de Python).")
     sys.exit(1)
 
-APP_VERSION    = "1.1.2"
-BUILD_DATE     = "2026-10-28"
+APP_VERSION    = "1.1.3"
+BUILD_DATE     = "2026-12-10"
 BASE_DIR       = os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else os.path.dirname(os.path.abspath(__file__))
 CONFIG_FILE    = os.path.join(BASE_DIR, "config.json")
 TOKENCONF_FILE = os.path.join(BASE_DIR, "token.conf")
@@ -359,6 +359,7 @@ class KioskApp(object):
         self.fp_detalle = ""
         self.fp_listo = False
         self.users_loaded = 0
+        self._mostrar_visto = None      # 1.1.3: contador «traer al frente» del servicio
 
         self._build_ui()
         self._tick_clock()
@@ -380,6 +381,7 @@ class KioskApp(object):
                     while self.enrolling or getattr(self, "_has_enroll_dialog", False):
                         time.sleep(15)
                     self.set_status("Actualizando a la version %s..." % man.get("version"))
+                    self._avisar_cierre()
                     aplicar_actualizacion(man)
                     return
             except Exception as e:
@@ -583,13 +585,29 @@ class KioskApp(object):
                 self.ui(messagebox.showinfo, "FactuPOS Kiosko", "Hay version %s (solo se aplica en el .exe)." % man.get("version"))
                 return
             self.set_status("Actualizando a la version %s..." % man.get("version"))
+            self._avisar_cierre()
             aplicar_actualizacion(man)
         threading.Thread(target=run, daemon=True).start()
 
+    def _avisar_cierre(self, salir=False):
+        """1.1.3: le dice al servicio que el kiosko se cierra A PROPOSITO (Salir/F10 o actualizacion),
+        para que no lo vuelva a abrir solo. Con salir=True el servicio tambien se cierra (la
+        aplicacion completa). El icono del Escritorio lo abre de nuevo."""
+        http_json_safe("POST", self.fp + "/kiosko/cerrado", {"salir": bool(salir)}, timeout=3)
+
     def _salir(self):
-        if messagebox.askyesno("FactuPOS Kiosko", "¿Cerrar el kiosko de marcaje?\nMientras este cerrado nadie puede marcar."):
+        if messagebox.askyesno("FactuPOS Kiosko", "¿Cerrar el kiosko de marcaje?\nMientras este cerrado nadie puede marcar.\n\n"
+                               "Para abrirlo de nuevo use el icono «FactuPOS Biometria (Marcaje)» del Escritorio."):
+            self._avisar_cierre(salir=True)
             self.running = False
             self.root.destroy()
+
+    def _cerrar_ventana(self):
+        """1.1.3 (#4347): la X ya NO cierra el kiosko, lo minimiza. Antes lo cerraba sin preguntar
+        y nadie mas podia marcar hasta reiniciar la computadora. Para cerrarlo de verdad: F10."""
+        log("Ventana minimizada con la X (el kiosko sigue corriendo; F10 lo cierra).")
+        try: self.root.iconify()
+        except Exception: pass
 
     def _toggle_fullscreen(self):
         try:
@@ -796,6 +814,12 @@ class KioskApp(object):
             self.fp_device = data.get("device") or ""
             self.fp_listo = bool(data.get("listo", True))       # servicio < 1.1.2 no lo manda
             self.fp_detalle = data.get("detalle") or ""
+            # 1.1.3: el icono del Escritorio pidio traer la ventana al frente
+            m = data.get("mostrar")
+            if m is not None:
+                if self._mostrar_visto is not None and m != self._mostrar_visto:
+                    self._popup_front()
+                self._mostrar_visto = m
             if self.fp_connected:
                 self.set_led("#22c55e")
                 # #2698: el nombre largo del lector no cabia en la pastilla
@@ -1177,7 +1201,7 @@ def main():
         cfg["api_bases"], cfg["fp_service_url"]))
     root = tk.Tk()
     app = KioskApp(root, cfg)
-    root.protocol("WM_DELETE_WINDOW", lambda: (setattr(app, "running", False), root.destroy()))
+    root.protocol("WM_DELETE_WINDOW", app._cerrar_ventana)
     root.mainloop()
 
 

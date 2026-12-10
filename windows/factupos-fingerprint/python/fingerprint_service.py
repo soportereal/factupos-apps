@@ -59,8 +59,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 # ---------------------------------------------------------------------------
 # Configuracion
 # ---------------------------------------------------------------------------
-VERSION              = "1.1.2"
-BUILD_DATE           = "2026-10-28"
+VERSION              = "1.1.3"
+BUILD_DATE           = "2026-12-10"
 PORT                 = 52181
 # Carpeta base: la del .exe si está compilado con PyInstaller, si no la del .py
 BASE_DIR             = os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else os.path.dirname(os.path.abspath(__file__))
@@ -368,6 +368,12 @@ DEV = DeviceState()
 
 # 1.1.2: el HTTP arranca ANTES que el SDK; esto le dice al kiosko en que va el arranque
 SDK_ESTADO = {"listo": False, "detalle": "Iniciando el servicio de huella...", "intentos": 0}
+
+# 1.1.3 (#4347): el servicio VIGILA al kiosko. Antes lo lanzaba una sola vez al arrancar: si la
+# ventana se cerraba (la X) o se caia, nadie podia marcar hasta reiniciar la computadora, y el
+# icono del Escritorio no abria nada (el servicio ya estaba corriendo y salia sin lanzar otro).
+KIOSKO = {"proc": None, "cerrado": False, "mostrar": 0, "vigilar": False, "lock": threading.Lock()}
+KIOSKO_REVISAR_S = 5
 
 def _detalle_lector(conn):
     if not SDK_ESTADO["listo"]:
@@ -1046,6 +1052,7 @@ class Handler(BaseHTTPRequestHandler):
                     "matching": "minutiae",
                     "listo": SDK_ESTADO["listo"],
                     "detalle": _detalle_lector(conn),
+                    "mostrar": KIOSKO["mostrar"],      # 1.1.3: cambia cuando piden traer la ventana al frente
                 })
             elif path == "/prints":
                 self._send_json({"ok": True, "users": prints_summary()})
@@ -1062,7 +1069,19 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         path = self.path.split("?", 1)[0].rstrip("/") or "/"
         try:
-            if path == "/fingerprint/identify":
+            if path == "/kiosko/abrir":
+                # 1.1.3: lo pide el icono del Escritorio (segunda instancia del servicio)
+                self._send_json({"ok": True, "accion": _abrir_kiosko()})
+            elif path == "/kiosko/cerrado":
+                # 1.1.3: el kiosko avisa que lo cerraron A PROPOSITO (F10) o que se va a actualizar
+                KIOSKO["cerrado"] = True
+                salir = bool(self._read_json().get("salir"))
+                log("Kiosko cerrado a proposito: no se vuelve a abrir solo (el icono del Escritorio lo abre).")
+                self._send_json({"ok": True, "salir": salir})
+                if salir:
+                    # boton Salir: se cierra la aplicacion COMPLETA (kiosko + este servicio)
+                    threading.Thread(target=_salir_servicio, name="salir", daemon=True).start()
+            elif path == "/fingerprint/identify":
                 with DEV.lock:
                     conn = DEV.device_connected
                 if not conn:
@@ -1227,10 +1246,87 @@ def _lanzar_kiosko():
             if os.path.isfile(cand):
                 pyw = cand
             cmd = [pyw, kpy]
-        subprocess.Popen(cmd, cwd=BASE_DIR, creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+        KIOSKO["proc"] = subprocess.Popen(cmd, cwd=BASE_DIR, creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
         log("Kiosko lanzado: %s" % " ".join(cmd))
     except Exception as e:
         log("No se pudo lanzar el kiosko: %s" % e)
+
+
+def _salir_servicio():
+    """Boton Salir del kiosko: cierra tambien este servicio. El icono del Escritorio arranca todo de nuevo."""
+    time.sleep(0.5)
+    log("Salir: se cierra el servicio de huella (el icono del Escritorio lo vuelve a abrir).")
+    try: shutdown_sdk()
+    except Exception: pass
+    os._exit(0)
+
+
+def _kiosko_vivo():
+    """True si la ventana del kiosko sigue corriendo."""
+    p = KIOSKO["proc"]
+    if p is not None:
+        return p.poll() is None
+    # no lo lanzo este servicio (--no-kiosk): se busca el proceso por nombre
+    import subprocess
+    try:
+        out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq FactuposKiosko.exe", "/NH"],
+                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=10,
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+        return b"factuposkiosko.exe" in out.lower()
+    except Exception:
+        return False
+
+
+def _abrir_kiosko():
+    """Lo pide el icono del Escritorio: si el kiosko no esta, se lanza; si esta, se trae al frente."""
+    with KIOSKO["lock"]:
+        KIOSKO["cerrado"] = False
+        if _kiosko_vivo():
+            KIOSKO["mostrar"] += 1
+            log("Kiosko ya abierto: se trae la ventana al frente.")
+            return "mostrar"
+        log("El kiosko no estaba abierto: se lanza.")
+        _lanzar_kiosko()
+        return "lanzar"
+
+
+def _vigilar_kiosko():
+    """Cada 5 s: si el kiosko no esta corriendo y nadie lo cerro a proposito, se vuelve a abrir.
+    Si se cae seguido (5 veces en 2 minutos) se espera 1 minuto entre intentos."""
+    caidas = []
+    while KIOSKO["vigilar"]:
+        time.sleep(KIOSKO_REVISAR_S)
+        try:
+            with KIOSKO["lock"]:
+                if KIOSKO["cerrado"] or KIOSKO["proc"] is None or _kiosko_vivo():
+                    continue
+                ahora = time.monotonic()
+                caidas = [t for t in caidas if ahora - t < 120] + [ahora]
+                log("El kiosko se cerro (codigo %s): se vuelve a abrir solo." % KIOSKO["proc"].poll())
+                _lanzar_kiosko()
+            if len(caidas) >= 5:
+                log("El kiosko se cerro %d veces en 2 minutos: espero 1 minuto." % len(caidas))
+                time.sleep(60)
+        except Exception:
+            log("Vigilancia del kiosko:\n" + traceback.format_exc())
+
+
+def _pedir_abrir_kiosko():
+    """1.1.3: segunda instancia (icono del Escritorio con el servicio ya corriendo): se le pide al
+    servicio que ya esta que abra el kiosko o lo traiga al frente. Antes no pasaba nada."""
+    import urllib.request
+    ctx = ssl.create_default_context(); ctx.check_hostname = False; ctx.verify_mode = ssl.CERT_NONE
+    for esquema in ("https", "http"):
+        try:
+            req = urllib.request.Request("%s://127.0.0.1:%d/kiosko/abrir" % (esquema, PORT), data=b"{}",
+                                         headers={"Content-Type": "application/json"}, method="POST")
+            kw = {"context": ctx} if esquema == "https" else {}
+            with urllib.request.urlopen(req, timeout=5, **kw) as r:
+                log("Pedido de abrir el kiosko: %s" % r.read().decode("utf-8", "replace")[:120])
+            return True
+        except Exception as e:
+            log("Pedido de abrir el kiosko por %s fallo: %s" % (esquema, e))
+    return False
 
 
 def main():
@@ -1253,7 +1349,9 @@ def main():
         _probe.settimeout(0.5)
         if _probe.connect_ex(("127.0.0.1", PORT)) == 0:
             _probe.close()
-            log("Ya hay otra instancia del servicio escuchando en 127.0.0.1:%d — salgo (no lanzo otro kiosko)." % PORT)
+            log("Ya hay otra instancia del servicio escuchando en 127.0.0.1:%d — le pido que abra el kiosko y salgo." % PORT)
+            if "--no-kiosk" not in set(a.lower() for a in sys.argv[1:]):
+                _pedir_abrir_kiosko()
             sys.exit(0)
         _probe.close()
     except Exception:
@@ -1267,6 +1365,8 @@ def main():
     args = set(a.lower() for a in sys.argv[1:])
     if "--no-kiosk" not in args:
         _lanzar_kiosko()
+        KIOSKO["vigilar"] = True
+        threading.Thread(target=_vigilar_kiosko, name="vigila-kiosko", daemon=True).start()
     if "--no-cleanup" not in args:
         SDK_ESTADO["detalle"] = "Preparando el lector..."
         _liberar_lector()
