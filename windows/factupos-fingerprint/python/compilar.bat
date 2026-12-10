@@ -19,7 +19,7 @@ cd /d "%~dp0"
 REM ============================================================
 REM  >>>  VERSION del paquete  <<<   (bumpear en cada release)
 REM ============================================================
-set "APP_VERSION=1.1.3"
+set "APP_VERSION=1.1.4"
 set "ZIPNAME=factupos-fingerprint-windows_v%APP_VERSION%.zip"
 
 REM --- Buscar python (igual que iniciar_servicio.bat: PATH primero, luego rutas tipicas) ---

@@ -50,7 +50,7 @@ except Exception:
     print("ERROR: este programa necesita Tkinter (viene con el instalador estandar de Python).")
     sys.exit(1)
 
-APP_VERSION    = "1.1.3"
+APP_VERSION    = "1.1.4"
 BUILD_DATE     = "2026-12-10"
 BASE_DIR       = os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else os.path.dirname(os.path.abspath(__file__))
 CONFIG_FILE    = os.path.join(BASE_DIR, "config.json")
@@ -495,21 +495,26 @@ class KioskApp(object):
         self.lbl_result_time = _TxtItem(cv, self._rt_id)
         cv.bind("<Configure>", lambda e: self._card_layout())
 
-        # ---- botones 2x2 ----
+        # ---- botones: Registrar huella arriba, Config y Actualizar abajo ----
+        # 1.1.4 (#4347, dueño): el boton rojo «Salir» ya no va aqui: cualquiera lo tocaba y cerraba
+        # el kiosko. Quedo como un texto gris y chico en la esquina de abajo a la derecha.
         btns = tk.Frame(self.root, bg=NAVY_BG); btns.pack(fill="x", padx=16, pady=(4, 6))
         btns.columnconfigure(0, weight=1, uniform="b"); btns.columnconfigure(1, weight=1, uniform="b")
         self.btn_enroll = BotonRedondo(btns, "✋ Registrar huella", "#7c3aed", self._open_enroll)
         self.btn_cfg = BotonRedondo(btns, "⚙ Config", "#2563eb", self._open_token_config)
         self.btn_upd = BotonRedondo(btns, "⟳ Actualizar", "#0891b2", self._buscar_update_manual)
-        self.btn_exit = BotonRedondo(btns, "⏻ Salir", "#e11d48", self._salir)
-        for i, b in enumerate((self.btn_enroll, self.btn_cfg, self.btn_upd, self.btn_exit)):
-            b.grid(row=i // 2, column=i % 2, sticky="ew", padx=4, pady=4)
+        self.btn_enroll.grid(row=0, column=0, columnspan=2, sticky="ew", padx=4, pady=4)
+        self.btn_cfg.grid(row=1, column=0, sticky="ew", padx=4, pady=4)
+        self.btn_upd.grid(row=1, column=1, sticky="ew", padx=4, pady=4)
 
         self.lbl_ver = tk.Label(self.root, text="v%s  ·  build %s" % (APP_VERSION, BUILD_DATE),
                                 bg=NAVY_BG, fg="#38bdf8", font=("Segoe UI", 9, "bold"))
         self.lbl_ver.pack()
-        tk.Label(self.root, text="Esc = ocultar   ·   Salir/F10 = cerrar", bg=NAVY_BG, fg=NAVY_MUTE,
-                 font=("Segoe UI", 8)).pack(pady=(0, 6))
+        pie = tk.Frame(self.root, bg=NAVY_BG); pie.pack(fill="x", padx=10, pady=(0, 6))
+        tk.Label(pie, text="Esc = ocultar", bg=NAVY_BG, fg=NAVY_MUTE, font=("Segoe UI", 8)).pack(side="left")
+        self.btn_exit = tk.Label(pie, text="salir", bg=NAVY_BG, fg="#475569", font=("Segoe UI", 7), cursor="hand2")
+        self.btn_exit.pack(side="right")
+        self.btn_exit.bind("<Button-1>", lambda e: self._salir())
 
     def _hdr_layout(self, fondo=False):
         hc = self.hdr

@@ -59,7 +59,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 # ---------------------------------------------------------------------------
 # Configuracion
 # ---------------------------------------------------------------------------
-VERSION              = "1.1.3"
+VERSION              = "1.1.4"
 BUILD_DATE           = "2026-12-10"
 PORT                 = 52181
 # Carpeta base: la del .exe si está compilado con PyInstaller, si no la del .py
