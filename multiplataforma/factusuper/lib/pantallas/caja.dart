@@ -1079,6 +1079,15 @@ class _EstadoCaja extends State<PantallaCaja> {
       await avisoDialogo(context, 'No se puede cobrar', imp);
       return _foco();
     }
+    // Cambiar moneda es de FactuMóvil: el cobro de escritorio trabaja en colones.
+    if (!sabor.esMovil && doc.moneda != 'CRC') {
+      await avisoDialogo(
+        context,
+        'No se puede cobrar',
+        'La venta está en ${doc.moneda}. En esta pantalla se cobra en colones: pásela a CRC en FactuMóvil.',
+      );
+      return _foco();
+    }
     final medios = widget.datos.mediosPago();
     if (medios.isEmpty)
       return _aviso(
@@ -1128,7 +1137,7 @@ class _EstadoCaja extends State<PantallaCaja> {
     if (r.tipoPago == 'contado' &&
         (suma - (pq['total'] as num)).abs() > 0.005) {
       return _aviso(
-        'Los pagos (₡${fmt(suma)}) no cuadran con el total (₡${fmt(pq['total'] as num)}).',
+        'Los pagos (${simboloMoneda(doc.moneda)}${fmt(suma)}) no cuadran con el total (${simboloMoneda(doc.moneda)}${fmt(pq['total'] as num)}).',
         error: true,
       );
     }
@@ -1146,6 +1155,7 @@ class _EstadoCaja extends State<PantallaCaja> {
       );
     }
     final deProforma = doc.proformaOrigen;
+    final monedaVenta = doc.moneda, tcVenta = doc.tipoCambio;
     doc.proformaOrigen = null;
     _fmExist.vencer(); // la venta rebaja existencias: se vuelven a pedir
     _cambio(() {
@@ -1157,9 +1167,14 @@ class _EstadoCaja extends State<PantallaCaja> {
       await _pintarEspera();
     }
     if (r.tipoPago == 'contado' && r.vuelto > 0 && mounted)
-      await dialogoVuelto(context, r.vuelto);
+      await dialogoVuelto(
+        context,
+        r.vuelto,
+        moneda: monedaVenta,
+        tipoCambio: tcVenta,
+      );
     _aviso(
-      'Factura en proceso · ${(pq['documento'] as Map)['idProceso']} · ₡${fmt(total)}',
+      'Factura en proceso · ${(pq['documento'] as Map)['idProceso']} · ${simboloMoneda(monedaVenta)}${fmt(total)}',
     );
     _foco();
     _enviar();
@@ -1195,7 +1210,11 @@ class _EstadoCaja extends State<PantallaCaja> {
         try {
           final j = await con.get(
             'credito_revisar.php',
-            query: {'cliente': '${c['codigo']}', 'total': '${r2(total)}'},
+            // El saldo y el límite están en colones: la venta en otra moneda se compara pasada a colones.
+            query: {
+              'cliente': '${c['codigo']}',
+              'total': '${r2(total * doc.tipoCambio)}',
+            },
             espera: const Duration(seconds: 6),
           );
           return j['success'] == true ? j : null;
@@ -2029,6 +2048,16 @@ class _EstadoCaja extends State<PantallaCaja> {
                             ? 'Una bodega a todas las líneas (o a las marcadas)'
                             : 'Sin permiso para cambiar la bodega (033)',
                       ),
+                      accion(
+                        Icons.currency_exchange,
+                        'Cambiar moneda',
+                        doc.puntosCanjeados > 0
+                            ? null
+                            : () => y(_fmCambiarMoneda),
+                        ayuda: doc.puntosCanjeados > 0
+                            ? 'Quite el canje de puntos antes de cambiar la moneda'
+                            : 'La venta está en ${doc.moneda}: pasarla a CRC o USD',
+                      ),
                     ] else
                       accion(
                         Icons.percent,
@@ -2081,8 +2110,13 @@ class _EstadoCaja extends State<PantallaCaja> {
                     accion(
                       Icons.stars_outlined,
                       'Usar puntos',
-                      doc.lineas.isEmpty ? null : () => y(_usarPuntos),
-                      ayuda: 'Los puntos del cliente como descuento (MFM-PTS) — necesita internet',
+                      doc.lineas.isEmpty || doc.moneda != 'CRC'
+                          ? null
+                          : () => y(_usarPuntos),
+                      // Los puntos valen colones (valor del punto): en otra moneda no se canjean.
+                      ayuda: doc.moneda != 'CRC'
+                          ? 'Los puntos se canjean solo en ventas en colones'
+                          : 'Los puntos del cliente como descuento (MFM-PTS) — necesita internet',
                     ),
                   ]),
                   if (sabor.esMovil) ...[

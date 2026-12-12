@@ -122,6 +122,7 @@ class Proformas {
       'cliente': {'codigo': d.cliente['codigo'], 'nombre': d.cliente['nombre']},
       'lineas': d.lineas.length,
       'total': d.totales.total,
+      if (d.moneda != 'CRC') 'moneda': d.moneda,
       'doc': copia,
     };
     if (i >= 0) {

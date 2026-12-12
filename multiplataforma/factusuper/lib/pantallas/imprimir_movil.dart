@@ -267,7 +267,7 @@ extension _ImprimirMovil on _EstadoCaja {
                         ? '${t.articulos.toInt()}'
                         : fmt(t.articulos),
                   ),
-                  dato('Total', '₡${fmt(t.total)}'),
+                  dato('Total', '${simboloMoneda(doc.moneda)}${fmt(t.total)}'),
                   const SizedBox(height: 4),
                   const Text(
                     'Se verifica la existencia y se rebaja del inventario.',

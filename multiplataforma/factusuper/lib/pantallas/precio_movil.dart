@@ -21,8 +21,8 @@ extension _PrecioMovil on _EstadoCaja {
     final pr = (j['precio'] as Map?) ?? const {};
     final moneda = _fmT(pr['moneda']);
     final catalogo = redondear(double.tryParse('${pr['precio'] ?? 0}') ?? 0, 2);
-    // El precio de la línea va en colones: solo se precarga si el catálogo también es en colones.
-    final enColones = moneda.isEmpty || moneda == 'CRC';
+    // El precio de la línea va en la moneda de la venta: solo se precarga si el catálogo está en esa misma moneda.
+    final enColones = (moneda.isEmpty ? 'CRC' : moneda) == doc.moneda;
     final nuevo = await _fmDialogoPrecio(
       codigo: codigo,
       nombre: _fmT(art['nombre']).isEmpty ? 'Artículo' : _fmT(art['nombre']),

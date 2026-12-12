@@ -128,6 +128,7 @@ class Cola {
       'estado': 'pendiente',
       'fecha': paquete['cobradoEn'],
       'total': paquete['total'],
+      if ((paquete['moneda'] ?? 'CRC') != 'CRC') 'moneda': paquete['moneda'],
       'cliente': paquete['cliente'],
       'lineas': (paquete['lineas'] as List).length,
       'intentos': 0,

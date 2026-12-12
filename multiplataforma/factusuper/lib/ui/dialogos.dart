@@ -1351,44 +1351,58 @@ Future<bool> confirmar(
     true;
 
 /// VUELTO en grande (para que el cajero no se equivoque).
-Future<void> dialogoVuelto(BuildContext context, double vuelto) =>
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        contentPadding: const EdgeInsets.fromLTRB(32, 32, 32, 8),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.check_circle, color: Marca.verde, size: 56),
-            const SizedBox(height: 12),
-            const Text(
-              'VUELTO',
-              style: TextStyle(
-                letterSpacing: 2,
-                fontWeight: FontWeight.w700,
-                color: Marca.tintaSuave,
-              ),
-            ),
-            Text(
-              '₡${fmt(vuelto)}',
-              style: const TextStyle(
-                fontSize: 48,
-                fontWeight: FontWeight.w800,
-                color: Marca.verdeOscuro,
-                letterSpacing: -1,
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          FilledButton(
-            autofocus: true,
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Listo  (Enter)'),
+/// [moneda] = la de la venta; en otra moneda se muestra además en colones (el vuelto se suele dar en colones).
+Future<void> dialogoVuelto(
+  BuildContext context,
+  double vuelto, {
+  String moneda = 'CRC',
+  double tipoCambio = 1,
+}) => showDialog<void>(
+  context: context,
+  builder: (ctx) => AlertDialog(
+    contentPadding: const EdgeInsets.fromLTRB(32, 32, 32, 8),
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Icon(Icons.check_circle, color: Marca.verde, size: 56),
+        const SizedBox(height: 12),
+        const Text(
+          'VUELTO',
+          style: TextStyle(
+            letterSpacing: 2,
+            fontWeight: FontWeight.w700,
+            color: Marca.tintaSuave,
           ),
-        ],
+        ),
+        Text(
+          '${simboloMoneda(moneda)}${fmt(vuelto)}',
+          style: const TextStyle(
+            fontSize: 48,
+            fontWeight: FontWeight.w800,
+            color: Marca.verdeOscuro,
+            letterSpacing: -1,
+          ),
+        ),
+        if (moneda != 'CRC' && tipoCambio > 1)
+          Text(
+            '= ₡${fmt(vuelto * tipoCambio)} (TC ${fmt(tipoCambio)})',
+            style: const TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+              color: Marca.tintaSuave,
+            ),
+          ),
+      ],
+    ),
+    actions: [
+      FilledButton(
+        autofocus: true,
+        onPressed: () => Navigator.pop(ctx),
+        child: const Text('Listo  (Enter)'),
       ),
-    );
+    ],
+  ),
+);
 
 /// Lista de ventas de esta caja (MV-107).
 Future<void> dialogoVentas(
@@ -1449,7 +1463,7 @@ Future<void> dialogoVentas(
                   children: [
                     Expanded(
                       child: Text(
-                        '₡${fmt((v['total'] as num?) ?? 0)}',
+                        '${simboloMoneda('${v['moneda'] ?? 'CRC'}')}${fmt((v['total'] as num?) ?? 0)}',
                         style: const TextStyle(
                           fontWeight: FontWeight.w800,
                           fontSize: 17,

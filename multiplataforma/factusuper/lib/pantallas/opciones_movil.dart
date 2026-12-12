@@ -91,6 +91,86 @@ extension _OpcionesMovil on _EstadoCaja {
   }
 
   // ═══ Bodega a todo el documento (MFM-BOD) ═══
+  /// MFM-MON · Cambiar moneda (Opciones de FactuMóvil web → cotizacion_moneda_cambiar.php): CRC ↔ USD con el tipo de
+  /// cambio de venta más reciente del equipo. Convierte precio y costo de todas las líneas (Documento.cambiarMoneda).
+  Future<void> _fmCambiarMoneda() async {
+    final tc = widget.datos.tipoCambio('USD');
+    final actual = doc.moneda;
+    final nueva = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Row(
+          children: [
+            Expanded(child: Text('Cambiar moneda')),
+            SizedBox(width: 8),
+            Text('MFM-MON', style: TextStyle(fontSize: 10, color: _Fm.suave)),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'La venta está en $actual',
+              style: const TextStyle(color: _Fm.suave),
+            ),
+            for (final (cod, det) in [
+              ('CRC', 'Moneda nacional'),
+              (
+                'USD',
+                tc > 1
+                    ? 'Dólares · TC ${fmt(tc)}'
+                    : 'Dólares · sin tipo de cambio',
+              ),
+            ])
+              ListTile(
+                key: Key('mfm-mon-$cod'),
+                leading: Icon(
+                  cod == actual
+                      ? Icons.radio_button_checked
+                      : Icons.radio_button_unchecked,
+                  color: _Fm.navy1,
+                ),
+                title: Text(
+                  cod,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                subtitle: Text(det),
+                onTap: () => Navigator.pop(ctx, cod),
+              ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancelar'),
+          ),
+        ],
+      ),
+    );
+    if (nueva == null || nueva == actual || !mounted) return;
+    if (doc.lineas.isNotEmpty &&
+        !await confirmar(
+          context,
+          'Cambiar moneda',
+          '¿Cambiar la moneda de $actual a $nueva? Se convertirán el precio y el costo de todas las líneas con el '
+              'tipo de cambio del día.\n\nATENCIÓN: cada conversión puede perder decimales. Si pasa de una moneda a '
+              'otra y luego regresa, los montos pueden no quedar exactamente iguales a los originales.',
+          'Cambiar',
+        )) {
+      return;
+    }
+    if (!mounted) return;
+    var motivo = '';
+    _cambio(() => motivo = doc.cambiarMoneda(nueva));
+    if (motivo.isNotEmpty) return _aviso(motivo, error: true);
+    _aviso(
+      nueva == 'CRC'
+          ? 'Moneda cambiada a CRC'
+          : 'Moneda cambiada a $nueva (TC ${fmt(doc.tipoCambio)})',
+    );
+  }
+
   Future<void> _fmBodegaTodas() async {
     if (doc.lineas.isEmpty) return _aviso('No hay líneas');
     final bodegas = widget.datos.bodegas;

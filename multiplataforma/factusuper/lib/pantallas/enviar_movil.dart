@@ -358,7 +358,7 @@ extension _EnviarMovil on _EstadoCaja {
         ? _fmT(c['comercial'])
         : (_fmT(c['nombre']).isNotEmpty ? _fmT(c['nombre']) : 'Cliente');
     final total = doc.totales.total;
-    const moneda = '₡'; // la app factura en colones
+    final moneda = simboloMoneda(doc.moneda);
     final g = await _fmEnviar('guardar');
     if (g == null) return;
     final numero = _fmT(g['numero']);
@@ -473,7 +473,7 @@ extension _EnviarMovil on _EstadoCaja {
     final total = doc.totales.total;
     final elegido = await _fmDialogoConvenio(
       _fmT(c['nombre']).isNotEmpty ? _fmT(c['nombre']) : cod,
-      '₡${fmt(total)}',
+      '${simboloMoneda(doc.moneda)}${fmt(total)}',
       empresas,
     );
     if (elegido == null) return;

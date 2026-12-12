@@ -1135,7 +1135,8 @@ extension _VistaMovil on _EstadoCaja {
     final av = doc.repetirTrato(
       _sel,
       nivel: n(h['TipoPrecio']).toInt(),
-      precio: n(h['PrecioUnitario']),
+      // Las últimas compras no dicen su moneda (son en colones): en una venta en otra moneda queda el precio de lista.
+      precio: doc.moneda == 'CRC' ? n(h['PrecioUnitario']) : 0,
       descuento: n(h['Descuento']),
     );
     _cambio();
@@ -1311,9 +1312,9 @@ extension _VistaMovil on _EstadoCaja {
                           color: const Color(0xFF334155),
                           padding: const EdgeInsets.symmetric(horizontal: 8),
                           alignment: Alignment.center,
-                          child: const Text(
-                            'CRC',
-                            style: TextStyle(
+                          child: Text(
+                            doc.moneda,
+                            style: const TextStyle(
                               color: Colors.white,
                               fontSize: 12,
                               fontWeight: FontWeight.w700,
@@ -1359,6 +1360,7 @@ extension _VistaMovil on _EstadoCaja {
                                     fit: BoxFit.scaleDown,
                                     child: Text(
                                       fmt(t.total),
+                                      key: const Key('fm-total'),
                                       style: const TextStyle(
                                         color: Color(0xFFA7F3D0),
                                         fontSize: 18,
@@ -1406,6 +1408,7 @@ extension _VistaMovil on _EstadoCaja {
   /// Desglose de totales (fm_totales_detalle_abrir): hoja de abajo.
   void _fmDesglose() {
     final t = doc.totales;
+    final sm = simboloMoneda(doc.moneda);
     Widget fila(String a, String b, {bool fuerte = false}) => Padding(
       padding: const EdgeInsets.symmetric(vertical: 5),
       child: Row(
@@ -1450,13 +1453,13 @@ extension _VistaMovil on _EstadoCaja {
                 ],
               ),
               const SizedBox(height: 10),
-              fila('Subtotal', '₡${fmt(t.subtotal)}'),
-              fila('Descuento', '−₡${fmt(t.descuento)}'),
-              fila('IVA', '₡${fmt(t.iva)}'),
+              fila('Subtotal', '$sm${fmt(t.subtotal)}'),
+              fila('Descuento', '−$sm${fmt(t.descuento)}'),
+              fila('IVA', '$sm${fmt(t.iva)}'),
               if (t.ivaDevuelto > 0)
-                fila('IVA devuelto', '−₡${fmt(t.ivaDevuelto)}'),
+                fila('IVA devuelto', '−$sm${fmt(t.ivaDevuelto)}'),
               const Divider(),
-              fila('Total', '₡${fmt(t.total)}', fuerte: true),
+              fila('Total', '$sm${fmt(t.total)}', fuerte: true),
             ],
           ),
         ),
@@ -1829,7 +1832,7 @@ class _EstadoBusquedaMovil extends State<_BusquedaMovil> {
     String txtNivel(int n) {
       final x = doc.precioPara(cod, n);
       if (x == null) return 'P$n';
-      return 'P$n - CRC ${fmt(x.$1)} (c/IVA ${fmt(x.$1 * (1 + iva / 100))})';
+      return 'P$n - ${doc.moneda} ${fmt(x.$1)} (c/IVA ${fmt(x.$1 * (1 + iva / 100))})';
     }
 
     InputDecoration combo() => InputDecoration(
@@ -1899,7 +1902,7 @@ class _EstadoBusquedaMovil extends State<_BusquedaMovil> {
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   Text(
-                    p == null ? 'sin precio' : 'CRC ${fmt(p.$1)}',
+                    p == null ? 'sin precio' : '${doc.moneda} ${fmt(p.$1)}',
                     style: const TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w800,

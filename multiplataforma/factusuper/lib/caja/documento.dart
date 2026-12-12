@@ -128,7 +128,53 @@ class Documento {
   /// descuento, una línea más o menos, otro cliente), el canje ya no corresponde y la venta no se cobra hasta revisarlo.
   String puntosFirma = '';
 
+  /// MONEDA del documento (#3957, Opciones › Cambiar moneda, como cotizacion_moneda_cambiar.php de la web). Los precios,
+  /// costos, totales y PAGOS de la venta van en esta moneda; [tipoCambio] = colones por unidad (1 en CRC).
+  String moneda = 'CRC';
+  double tipoCambio = 1;
+
   Documento(this.datos, this.cajero);
+
+  /// Pasa un monto de [origen] a la moneda del documento: × TC del origen / TC del documento (cotizacion_linea_agregar).
+  /// Sin tipo de cambio del origen → 0 (la línea queda «sin precio», nunca con un precio equivocado).
+  double aMonedaDoc(double monto, String origen) {
+    final o = origen.isEmpty ? 'CRC' : origen;
+    if (o == moneda) return monto;
+    final tcO = o == 'CRC' ? 1.0 : datos.tipoCambio(o);
+    final tcD = moneda == 'CRC' ? 1.0 : tipoCambio;
+    if (!(tcO > 0) || !(tcD > 0)) return 0;
+    return monto * tcO / tcD;
+  }
+
+  /// Opciones › Cambiar moneda (réplica de cotizacion_moneda_cambiar.php): de colones a otra moneda DIVIDE precio y
+  /// costo de cada línea entre el tipo de cambio de venta más reciente; de vuelta a colones MULTIPLICA por el TC de la
+  /// moneda que tenía. De una extranjera a otra con líneas, no (primero a colones). → '' o el motivo.
+  String cambiarMoneda(String nueva) {
+    if (nueva == moneda) return '';
+    if (puntosCanjeados > 0) {
+      return 'Tiene un canje de puntos aplicado: quítelo antes de cambiar la moneda.';
+    }
+    if (lineas.isNotEmpty && moneda != 'CRC' && nueva != 'CRC') {
+      return 'La venta está en $moneda: para pasarla a $nueva, pásela primero a CRC.';
+    }
+    final extranjera = nueva == 'CRC' ? moneda : nueva;
+    final tc = datos.tipoCambio(extranjera);
+    if (!(tc > 1)) {
+      return 'No hay tipo de cambio registrado para $extranjera. Registre el tipo de cambio del día.';
+    }
+    final f = nueva == 'CRC' ? tc : 1 / tc;
+    for (final l in lineas) {
+      l
+        ..precio = redondear(l.precio * f, 5)
+        ..precioLista = redondear(l.precioLista * f, 5)
+        ..costo = redondear(l.costo * f, 5);
+      if (l.descMonto != null) l.descMonto = redondear(l.descMonto! * f, 5);
+    }
+    moneda = nueva;
+    tipoCambio = nueva == 'CRC' ? 1 : tc;
+    lineas.forEach(_calc);
+    return '';
+  }
 
   Decimales get dec => datos.decimales;
   Totales get totales => totales_(lineas, dec);
@@ -140,6 +186,8 @@ class Documento {
     'proformaOrigen': ?proformaOrigen,
     'cotizacionServidor': ?cotizacionServidor,
     if (puntosFirma.isNotEmpty) 'puntosFirma': puntosFirma,
+    if (moneda != 'CRC') 'moneda': moneda,
+    if (moneda != 'CRC') 'tipoCambio': tipoCambio,
     'lineas': [for (final l in lineas) lineaAMapa(l)],
   };
 
@@ -164,6 +212,10 @@ class Documento {
         ? null
         : _t(m['cotizacionServidor']);
     puntosFirma = _t(m['puntosFirma']);
+    moneda = _t(m['moneda']).isEmpty ? 'CRC' : _t(m['moneda']);
+    tipoCambio = moneda == 'CRC'
+        ? 1
+        : (_n(m['tipoCambio']) > 0 ? _n(m['tipoCambio']) : 1);
     lineas.forEach(_calc);
   }
 
@@ -175,6 +227,8 @@ class Documento {
     proformaOrigen = null;
     cotizacionServidor = null;
     puntosFirma = '';
+    moneda = 'CRC';
+    tipoCambio = 1;
   }
 
   // ═══ CANJE DE PUNTOS (MFM-PTS) — el plan lo arma el servidor con la lógica de la web (puntos_paso.php) ═══
@@ -377,14 +431,10 @@ class Documento {
       return ResultadoAgregar(
         motivo: '«${_t(art['nombre'])}» no tiene precio de venta',
       );
-    var precio = _n(p['precio']);
-    final moneda = _t(p['moneda']).isNotEmpty
+    final monPrecio = _t(p['moneda']).isNotEmpty
         ? _t(p['moneda'])
         : (_t(art['moneda']).isNotEmpty ? _t(art['moneda']) : 'CRC');
-    if (moneda != 'CRC') {
-      final tc = datos.tipoCambio(moneda);
-      precio = tc > 0 ? redondear(precio * tc, 5) : 0;
-    }
+    final precio = redondear(aMonedaDoc(_n(p['precio']), monPrecio), 5);
     if (!(precio > 0))
       return ResultadoAgregar(
         motivo: '«${_t(art['nombre'])}» no tiene precio de venta',
@@ -416,7 +466,10 @@ class Documento {
       naturaleza: _t(art['naturaleza']).isEmpty ? '1' : _t(art['naturaleza']),
       actividad: _t(art['actividad_economica']),
       fraccionable: fracc ? 1 : 0,
-      costo: servicio ? 0 : _n(art['costo']),
+      // El costo de la ficha va en la moneda del ARTÍCULO (#955 de la web).
+      costo: servicio
+          ? 0
+          : redondear(aMonedaDoc(_n(art['costo']), _t(art['moneda'])), 5),
     );
     final avisos = descuentoAutomatico(l);
     if (entero.isNotEmpty) avisos.add(entero);
@@ -425,7 +478,7 @@ class Documento {
     return ResultadoAgregar(ok: true, linea: l, avisos: avisos);
   }
 
-  /// Precio de lista (colones) del artículo para el nivel: si el nivel no tiene precio > 0, el PRIMER precio > 0 y su nivel.
+  /// Precio de lista (en la moneda del documento) del artículo para el nivel: si el nivel no tiene precio > 0, el PRIMER precio > 0 y su nivel.
   /// → (precio, nivel) o null si no tiene precio (precioPara de la web).
   (double, int)? precioPara(String codigo, int nivel) {
     final lista = datos.precios(codigo);
@@ -438,14 +491,10 @@ class Documento {
         lista.where((x) => _n(x['precio']) > 0).firstOrNull;
     if (p == null) return null;
     final art = datos.articuloExacto(codigo) ?? const {};
-    var precio = _n(p['precio']);
-    final moneda = _t(p['moneda']).isNotEmpty
+    final monPrecio = _t(p['moneda']).isNotEmpty
         ? _t(p['moneda'])
         : (_t(art['moneda']).isNotEmpty ? _t(art['moneda']) : 'CRC');
-    if (moneda != 'CRC') {
-      final tc = datos.tipoCambio(moneda);
-      precio = tc > 0 ? redondear(precio * tc, 5) : 0;
-    }
+    final precio = redondear(aMonedaDoc(_n(p['precio']), monPrecio), 5);
     return precio > 0 ? (precio, _n(p['numero']).toInt()) : null;
   }
 
@@ -480,14 +529,10 @@ class Documento {
     if (fila == null || !(_n(fila['precio']) > 0))
       return (false, 'sin precio en P$nivel', const []);
     final art = datos.articuloExacto(l.codigo) ?? const {};
-    var precio = _n(fila['precio']);
-    final moneda = _t(fila['moneda']).isNotEmpty
+    final monPrecio = _t(fila['moneda']).isNotEmpty
         ? _t(fila['moneda'])
         : (_t(art['moneda']).isNotEmpty ? _t(art['moneda']) : 'CRC');
-    if (moneda != 'CRC') {
-      final tc = datos.tipoCambio(moneda);
-      precio = tc > 0 ? redondear(precio * tc, 5) : 0;
-    }
+    final precio = redondear(aMonedaDoc(_n(fila['precio']), monPrecio), 5);
     if (!(precio > 0)) return (false, 'sin precio en P$nivel', const []);
     l
       ..precio = precio
@@ -1027,8 +1072,8 @@ class Documento {
       'usuario': cajero.usuario,
       'agente': cajero.usuario,
       'cliente': {'codigo': codCli, 'nombre': _t(cliente['nombre'])},
-      'moneda': 'CRC',
-      'tipoCambio': 1,
+      'moneda': moneda,
+      'tipoCambio': tipoCambio,
       'tipoPago': tipoPago,
       'diasCredito': credito ? diasCredito : 0,
       'notas': notas,
@@ -1041,7 +1086,7 @@ class Documento {
                 {
                   'medio': p['medio'],
                   'cuenta': p['cuenta'] ?? '',
-                  'moneda': 'CRC',
+                  'moneda': moneda, // los pagos van SIEMPRE en la moneda de la factura
                   'monto': r2(_n(p['monto'])),
                   'comprobante': p['comprobante'] ?? '',
                 },
@@ -1077,8 +1122,8 @@ class Documento {
         'estacionNombre': _t(est['nombre']),
         'usuario': cajero.usuario,
         'agente': cajero.usuario,
-        'moneda': 'CRC',
-        'tipoCambio': 1,
+        'moneda': moneda,
+        'tipoCambio': tipoCambio,
         'condicionVenta': credito ? '02' : '01',
         'plazo': credito ? diasCredito : 0,
         'medioPago': medio,
@@ -1303,3 +1348,10 @@ String uuidV4() {
   final h = b.map((x) => x.toRadixString(16).padLeft(2, '0')).join();
   return '${h.substring(0, 8)}-${h.substring(8, 12)}-${h.substring(12, 16)}-${h.substring(16, 20)}-${h.substring(20)}';
 }
+
+/// Símbolo para mostrar montos de [moneda] (₡ colones, $ dólares; otra = su código).
+String simboloMoneda(String moneda) => switch (moneda) {
+  '' || 'CRC' => '₡',
+  'USD' => r'$',
+  _ => '$moneda ',
+};

@@ -68,6 +68,12 @@ Future<void> fotoSi(WidgetTester t, String nombre) async {
   await t.pump(const Duration(milliseconds: 400));
 }
 
+/// Total de la venta en pantalla (el texto del botón de total de FactuMóvil).
+double doc0Total(WidgetTester t) {
+  final w = find.byKey(const Key('fm-total')).evaluate().single.widget as Text;
+  return double.parse((w.data ?? '0').replaceAll(RegExp(r'[^0-9.]'), ''));
+}
+
 Future<void> foto(WidgetTester t, String nombre) async {
   await t.pump(const Duration(milliseconds: 400));
   final rb = marco.currentContext!.findRenderObject()! as RenderRepaintBoundary;
@@ -1823,6 +1829,60 @@ void main() {
     await t.pump();
     await t.pump(const Duration(seconds: 1));
     expect(find.textContaining(RegExp(r'^B\d')), findsNothing);
+
+    // Opciones › Cambiar moneda (MFM-MON, 11-dic): la venta pasa a USD con el TC de venta y vuelve a CRC.
+    datos.catalogos['tipo_cambio'] = [
+      {'moneda': 'USD', 'fecha': '2026-12-11', 'venta': 500},
+    ];
+    final totalCrc = doc0Total(t);
+    await menu('Cambiar moneda');
+    expect(find.text('MFM-MON'), findsOneWidget);
+    await foto(t, '66-factumovil-cambiar-moneda');
+    await t.tap(find.byKey(const Key('mfm-mon-USD')));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Cambiar').last);
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    expect(find.textContaining('Moneda cambiada a USD'), findsOneWidget);
+    expect(find.text('USD'), findsWidgets);
+    await foto(t, '67-factumovil-en-dolares');
+    // El cobro va en USD: un billete de ₡5,000 se pasa a dólares con el TC (10.00) y el pago viaja en USD.
+    t
+        .state<ScaffoldMessengerState>(find.byType(ScaffoldMessenger).first)
+        .removeCurrentSnackBar();
+    await t.pump(const Duration(milliseconds: 500));
+    await t.tap(find.text('Procesar'));
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    await t.tap(find.text('Definir'));
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    expect(find.textContaining('USD 6.58'), findsWidgets);
+    await t.tap(find.text('CRC5,000'));
+    await t.pump();
+    expect(
+      find.text('USD 10.00'),
+      findsOneWidget,
+    ); // el pago, en la moneda de la factura
+    expect(find.text('CRC 5,000.00'), findsOneWidget); // lo que se recibió
+    await t.drag(find.byType(ListView).last, const Offset(0, -500));
+    await t.pump(const Duration(milliseconds: 400));
+    await foto(t, '68-factumovil-cobro-dolares');
+    await t.tap(find.text('Cancelar'));
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    await menu('Cambiar moneda');
+    await t.tap(find.byKey(const Key('mfm-mon-CRC')));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Cambiar').last);
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    expect(find.textContaining('Moneda cambiada a CRC'), findsOneWidget);
+    expect(
+      doc0Total(t),
+      closeTo(totalCrc, 1),
+    ); // ida y vuelta: a lo sumo decimales
+    datos.catalogos.remove('tipo_cambio');
 
     // Cliente › Nuevo cliente (MCL-001 móvil): la cédula se consulta en Hacienda y llena nombre, tipo, dirección y
     // la actividad predeterminada; el cliente se crea en el equipo.

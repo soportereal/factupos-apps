@@ -242,7 +242,7 @@ class _EstadoCotizacionesMovil extends State<_CotizacionesMovil> {
                             ),
                           ),
                           Text(
-                            '₡${fmt((p['total'] as num?) ?? 0)}',
+                            '${simboloMoneda('${p['moneda'] ?? 'CRC'}')}${fmt((p['total'] as num?) ?? 0)}',
                             style: const TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.w800,

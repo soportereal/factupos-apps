@@ -556,18 +556,27 @@ extension _CotServidorAcciones on _EstadoCaja {
     if (j['exists'] != true || p.isEmpty) {
       return _aviso('Esa cotización ya no está en el servidor.', error: true);
     }
-    final moneda = '${p['MonedaCodigo'] ?? ''}'.trim();
-    if (moneda.isNotEmpty && moneda != 'CRC') {
+    final moneda = '${p['MonedaCodigo'] ?? ''}'.trim().toUpperCase();
+    double n(Object? v) => v is num ? v.toDouble() : double.tryParse('$v') ?? 0;
+    // En otra moneda (11-dic, Cambiar moneda): la venta se abre en ESA moneda con su tipo de cambio (o el del equipo).
+    final tcCot = n(p['MonedaTipoCambio']) > 1
+        ? n(p['MonedaTipoCambio'])
+        : widget.datos.tipoCambio(moneda);
+    if (moneda.isNotEmpty && moneda != 'CRC' && !(tcCot > 1)) {
       return _aviso(
-        'La cotización está en $moneda: la app factura en colones. Ábrala en la web.',
+        'La cotización está en $moneda y el equipo no tiene su tipo de cambio: refresque los datos.',
         error: true,
       );
     }
-    double n(Object? v) => v is num ? v.toDouble() : double.tryParse('$v') ?? 0;
     String t(Object? v) => '${v ?? ''}'.trim();
     _cambio(() {
       doc.nuevo();
       _sel = -1;
+      if (moneda.isNotEmpty && moneda != 'CRC') {
+        doc
+          ..moneda = moneda
+          ..tipoCambio = tcCot;
+      }
     });
     final codCli = t(p['ClienteID']);
     final cli = widget.datos.cliente(codCli);

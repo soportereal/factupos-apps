@@ -401,6 +401,8 @@ extension _ProcesarMovil on _EstadoCaja {
           documento: doc.proformaOrigen ?? '',
           copiasBase: copias(widget.datos, credito),
           tipoCambio: widget.datos.tipoCambio('USD'),
+          monedaDoc: doc.moneda,
+          tcDoc: doc.tipoCambio,
           almacen: widget.almacen,
           empresa: widget.config.empresa,
         ),
@@ -449,9 +451,10 @@ Widget _fmCabeza(
 
 class _PagoFm {
   final _BotonMedio boton;
-  double monto; // en colones (lo que viaja)
-  double usd; // si se cobró en dólares, cuántos
-  _PagoFm(this.boton, this.monto, {this.usd = 0});
+  double monto; // en la MONEDA DE LA FACTURA (lo que viaja)
+  double otra; // si se recibió en la otra moneda, cuánto
+  String otraMoneda;
+  _PagoFm(this.boton, this.monto, {this.otra = 0, this.otraMoneda = ''});
 }
 
 class _CobroMovil extends StatefulWidget {
@@ -465,6 +468,10 @@ class _CobroMovil extends StatefulWidget {
   final String documento;
   final int copiasBase;
   final double tipoCambio;
+  // #3957 (11-dic, Cambiar moneda): la moneda de la factura y su TC (colones por unidad; 1 en CRC). Los pagos van en
+  // esa moneda: lo que se recibe en la otra se convierte (venta_transaccion rechaza pagos en otra moneda).
+  final String monedaDoc;
+  final double tcDoc;
   final Almacen almacen;
   final String empresa;
   const _CobroMovil({
@@ -478,6 +485,8 @@ class _CobroMovil extends StatefulWidget {
     required this.documento,
     required this.copiasBase,
     required this.tipoCambio,
+    this.monedaDoc = 'CRC',
+    this.tcDoc = 1,
     required this.almacen,
     required this.empresa,
   });
@@ -489,7 +498,7 @@ class _EstadoCobroMovil extends State<_CobroMovil> {
   late final List<_BotonMedio> botones = _botonesMedio(widget.medios);
   int sel = 0;
   String porDefecto = '';
-  String moneda = 'CRC';
+  late String moneda = widget.monedaDoc;
   final monto = TextEditingController();
   final copias = TextEditingController();
   final pagos = <_PagoFm>[];
@@ -596,15 +605,36 @@ class _EstadoCobroMovil extends State<_CobroMovil> {
       },
   ];
 
-  void _sumar(_BotonMedio b, double colones, {double usd = 0}) {
-    if (!(colones > 0)) return;
+  /// TC (colones por unidad) de una moneda en que se recibe: el de la factura si es la suya.
+  double _tc(String mon) => mon == widget.monedaDoc
+      ? widget.tcDoc
+      : (mon == 'CRC' ? 1 : widget.tipoCambio);
+
+  /// Suma [v] recibido en [mon] al medio [b], pasado a la moneda de la factura.
+  void _sumarEn(_BotonMedio b, double v, String mon) {
+    if (mon == widget.monedaDoc) return _sumar(b, v);
+    final tcD = widget.tcDoc > 0 ? widget.tcDoc : 1;
+    _sumar(b, v * _tc(mon) / tcD, otra: v, otraMoneda: mon);
+  }
+
+  void _sumar(
+    _BotonMedio b,
+    double enDoc, {
+    double otra = 0,
+    String otraMoneda = '',
+  }) {
+    if (!(enDoc > 0)) return;
     setState(() {
       final p = pagos.where((x) => x.boton.clave == b.clave).firstOrNull;
       if (p == null) {
-        pagos.add(_PagoFm(b, r2(colones), usd: usd));
+        pagos.add(_PagoFm(b, r2(enDoc), otra: otra, otraMoneda: otraMoneda));
       } else {
-        p.monto = r2(p.monto + colones);
-        p.usd += usd;
+        p.monto = r2(p.monto + enDoc);
+        if (otra > 0 && (p.otraMoneda.isEmpty || p.otraMoneda == otraMoneda)) {
+          p
+            ..otra += otra
+            ..otraMoneda = otraMoneda;
+        }
       }
     });
   }
@@ -612,12 +642,7 @@ class _EstadoCobroMovil extends State<_CobroMovil> {
   void _agregarEscrito() {
     final v = leerMonto(monto.text);
     if (v.isNaN || v <= 0 || botones.isEmpty) return;
-    final tc = widget.tipoCambio;
-    if (moneda == 'USD') {
-      _sumar(botones[sel], v * tc, usd: v);
-    } else {
-      _sumar(botones[sel], v);
-    }
+    _sumarEn(botones[sel], v, moneda);
     monto.clear();
   }
 
@@ -696,7 +721,7 @@ class _EstadoCobroMovil extends State<_CobroMovil> {
         '${servidor?['motivo'] ?? 'Sin crédito disponible'}',
         if ('${widget.cliente['nombre'] ?? ''}'.trim().isNotEmpty)
           'cliente ${'${widget.cliente['nombre']}'.trim()}',
-        'crédito por CRC ${fmt(widget.total)}',
+        'crédito por ${widget.monedaDoc} ${fmt(widget.total)}',
       ].join(' — '),
     );
     if (r is Cajero && mounted) setState(() => autorizo = r.nombre);
@@ -760,7 +785,7 @@ class _EstadoCobroMovil extends State<_CobroMovil> {
           child: _tarjeta(
             _dato(
               widget.credito ? 'CRÉDITO' : 'PAGAR',
-              'CRC ${fmt(widget.total)}',
+              '${widget.monedaDoc} ${fmt(widget.total)}',
             ),
           ),
         ),
@@ -834,11 +859,7 @@ class _EstadoCobroMovil extends State<_CobroMovil> {
       borderRadius: BorderRadius.circular(8),
       child: InkWell(
         borderRadius: BorderRadius.circular(8),
-        onTap: botones.isEmpty
-            ? null
-            : () => usd
-                  ? _sumar(botones[sel], v * widget.tipoCambio, usd: v)
-                  : _sumar(botones[sel], v),
+        onTap: botones.isEmpty ? null : () => _sumarEn(botones[sel], v, mon),
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
           decoration: BoxDecoration(
@@ -992,7 +1013,7 @@ class _EstadoCobroMovil extends State<_CobroMovil> {
                                 value: 'CRC',
                                 child: Text('CRC'),
                               ),
-                              if (tc > 0)
+                              if (tc > 0 || widget.monedaDoc == 'USD')
                                 const DropdownMenuItem(
                                   value: 'USD',
                                   child: Text('USD'),
@@ -1035,11 +1056,12 @@ class _EstadoCobroMovil extends State<_CobroMovil> {
                       ),
                     ],
                   ),
-                  if (moneda == 'USD')
+                  if (moneda != 'CRC' || widget.monedaDoc != 'CRC')
                     Padding(
                       padding: const EdgeInsets.only(top: 4),
                       child: Text(
-                        'Tipo de cambio: ₡${fmt(tc)}',
+                        'Tipo de cambio: ₡${fmt(_tc('USD'))}'
+                        '${moneda == widget.monedaDoc ? '' : ' · se pasa a ${widget.monedaDoc}'}',
                         style: const TextStyle(fontSize: 12, color: _Fm.suave),
                       ),
                     ),
@@ -1056,7 +1078,7 @@ class _EstadoCobroMovil extends State<_CobroMovil> {
                         20000.0,
                       ])
                         _billete('CRC', b),
-                      if (tc > 0)
+                      if (tc > 0 || widget.monedaDoc == 'USD')
                         for (final b in const [
                           1.0,
                           5.0,
@@ -1106,16 +1128,16 @@ class _EstadoCobroMovil extends State<_CobroMovil> {
                     color: _Fm.tinta,
                   ),
                 ),
-                if (p.usd > 0)
+                if (p.otra > 0)
                   Text(
-                    'USD ${fmt(p.usd)}',
+                    '${p.otraMoneda} ${fmt(p.otra)}',
                     style: const TextStyle(fontSize: 12, color: _Fm.suave),
                   ),
               ],
             ),
           ),
           Text(
-            'CRC ${fmt(p.monto)}',
+            '${widget.monedaDoc} ${fmt(p.monto)}',
             style: const TextStyle(
               fontSize: 16,
               fontWeight: FontWeight.w700,
@@ -1141,8 +1163,16 @@ class _EstadoCobroMovil extends State<_CobroMovil> {
         : ('COMPLETO', 0.0, Marca.verdeOscuro);
     return Row(
       children: [
-        Expanded(child: _tarjeta(_dato('PAGADO', 'CRC ${fmt(c.pagado)}'))),
-        Expanded(child: _tarjeta(_dato(t, 'CRC ${fmt(v)}', color: color))),
+        Expanded(
+          child: _tarjeta(
+            _dato('PAGADO', '${widget.monedaDoc} ${fmt(c.pagado)}'),
+          ),
+        ),
+        Expanded(
+          child: _tarjeta(
+            _dato(t, '${widget.monedaDoc} ${fmt(v)}', color: color),
+          ),
+        ),
       ],
     );
   }
@@ -1257,7 +1287,12 @@ class _EstadoCobroMovil extends State<_CobroMovil> {
                   ),
                   casilla('USADO', fmt(saldo), azul, tAzul),
                   casilla('DISPONIBLE', fmt(n('disponible')), azul, tAzul),
-                  casilla('ESTA FACTURA', fmt(widget.total), azul, tAzul),
+                  casilla(
+                    'ESTA FACTURA',
+                    fmt(r2(widget.total * widget.tcDoc)),
+                    azul,
+                    tAzul,
+                  ),
                 ]),
                 if (bloqueo) ...[
                   _alerta('${s['motivo'] ?? 'No puede facturar a crédito.'}'),
@@ -1367,7 +1402,17 @@ class _EstadoCobroMovil extends State<_CobroMovil> {
             ],
           ),
         ),
-        _adelantoTarjeta(),
+        // El recibo del adelanto (cxc_recibo_aplicar) se arma en colones: en otra moneda no se ofrece.
+        if (widget.monedaDoc == 'CRC')
+          _adelantoTarjeta()
+        else
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+            child: Text(
+              'Adelanto: solo en ventas en colones (esta va en ${widget.monedaDoc}).',
+              style: const TextStyle(color: _Fm.suave),
+            ),
+          ),
       ],
     );
   }

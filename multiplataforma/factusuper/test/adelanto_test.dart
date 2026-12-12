@@ -66,7 +66,8 @@ void main() {
 
   Map<String, dynamic> venta(String id, {bool imprimir = true}) => {
     'transaccionId': id,
-    'cobradoEn': '2026-12-03T10:00:00Z',
+    // De HOY: la cola borra lo terminado con más de 7 días (con una fecha fija, la prueba vencía sola).
+    'cobradoEn': DateTime.now().toUtc().toIso8601String(),
     'total': 500,
     'usuario': '00006',
     'imprimir': imprimir,
