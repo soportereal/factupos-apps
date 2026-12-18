@@ -3104,12 +3104,19 @@ Future<Map<String, dynamic>?> dialogoEstacion(
         Widget rotulo(String t, Widget campo) => Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              t,
-              style: const TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: rotuloEf,
+            // Un solo renglón: con la letra grande del teléfono «N.º de impresora» se partía en dos y
+            // desalineaba los campos de la fila (foto del dueño 18-dic) → se achica lo justo para caber.
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                t,
+                maxLines: 1,
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: rotuloEf,
+                ),
               ),
             ),
             const SizedBox(height: 4),
@@ -3301,7 +3308,8 @@ Future<Map<String, dynamic>?> dialogoEstacion(
                     doc,
                     const SizedBox(height: 8),
                     Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                      // por abajo: los campos quedan parejos aunque un rótulo se haya achicado
+                      crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
                         Expanded(flex: 2, child: numero),
                         const SizedBox(width: 8),
