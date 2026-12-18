@@ -459,6 +459,19 @@ void main() {
     t.view.physicalSize = const Size(420, 860);
     await t.pump(const Duration(seconds: 1));
     await foto(t, '8-celular');
+    // CF-006 en el CELULAR: pantalla completa, como la web (foto del dueño 18-dic).
+    dialogoEstacion(t.element(find.byType(PantallaCaja)), _EstacionFalsa());
+    for (var i = 0; i < 3; i++) {
+      await t.pump(const Duration(milliseconds: 200));
+      await t.runAsync(() => Future.delayed(const Duration(milliseconds: 100)));
+    }
+    expect(find.byKey(const Key('cf006-cerrar')), findsOneWidget);
+    await foto(t, '7l-estacion-cel');
+    await t.drag(find.byType(ListView).last, const Offset(0, -520));
+    await t.pump(const Duration(milliseconds: 300));
+    await foto(t, '7m-estacion-cel-impresoras');
+    await t.tap(find.byKey(const Key('cf006-cerrar')));
+    await t.pump(const Duration(milliseconds: 500));
     for (final c in ['P100', '2*P104', 'P109']) {
       await t.enterText(find.byType(TextField).first, c);
       await t.testTextInput.receiveAction(TextInputAction.done);

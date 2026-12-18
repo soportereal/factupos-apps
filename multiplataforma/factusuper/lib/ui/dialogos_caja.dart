@@ -3076,137 +3076,280 @@ Future<Map<String, dynamic>?> dialogoEstacion(
           });
         }
         final puede = d?.puedeGuardar ?? false;
+        // #3957 (dueño, 18-dic: «usa toda la pantalla»): en el celular, pantalla completa y campos apilados.
+        final angosto = MediaQuery.sizeOf(ctx).width < 600;
 
-        Widget combo(String campo, String label, String queEs) {
+        // #3957 (dueño, 18-dic: «tomar en cuenta cómo se ve en la web»): el MISMO diseño que EstacionForm
+        // (estacion_form.css): bandas Administrativo / Impresoras con su permiso, campos cuadrados, rótulo arriba.
+        const azulEf = Color(0xFF1A4D80);
+        const bandaEf = Color(0xFFE3EEFB);
+        const rotuloEf = Color(0xFF5A7390);
+        const bordeEf = Color(0xFFCDD9E8);
+        final puedeAdm = d?.puedeAdministrativo ?? false;
+        final puedeImp = d?.puedeImpresoras ?? false;
+
+        InputDecoration deco() => const InputDecoration(
+          isDense: true,
+          contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.zero,
+            borderSide: BorderSide(color: bordeEf, width: 1.5),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.zero,
+            borderSide: BorderSide(color: bordeEf, width: 1.5),
+          ),
+        );
+
+        Widget rotulo(String t, Widget campo) => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              t,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: rotuloEf,
+              ),
+            ),
+            const SizedBox(height: 4),
+            campo,
+          ],
+        );
+
+        Widget combo(String campo, String label, String queEs, bool habil) {
           final ops = d!.opciones(campo);
           final val = v[campo] ?? '';
           final aviso = d!.avisoFuera(campo, val, queEs);
           final hay = ops.any((o) => o.cod == val);
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              DropdownButtonFormField<String>(
-                initialValue: hay ? val : (ops.isEmpty ? null : ops.first.cod),
-                isExpanded: true,
-                decoration: InputDecoration(labelText: label, isDense: true),
-                items: [
-                  for (final o in ops)
-                    DropdownMenuItem(
-                      value: o.cod,
-                      child: Text(o.txt, overflow: TextOverflow.ellipsis),
-                    ),
-                ],
-                onChanged: puede ? (x) => set(() => v[campo] = x ?? '') : null,
-              ),
-              if (aviso != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 4),
-                  child: Text(
-                    '⚠ $aviso',
-                    style: const TextStyle(color: Marca.ambar, fontSize: 12),
-                  ),
+          return rotulo(
+            label,
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                DropdownButtonFormField<String>(
+                  initialValue: hay
+                      ? val
+                      : (ops.isEmpty ? null : ops.first.cod),
+                  isExpanded: true,
+                  decoration: deco(),
+                  items: [
+                    for (final o in ops)
+                      DropdownMenuItem(
+                        value: o.cod,
+                        child: Text(o.txt, overflow: TextOverflow.ellipsis),
+                      ),
+                  ],
+                  onChanged: habil
+                      ? (x) => set(() => v[campo] = x ?? '')
+                      : null,
                 ),
-            ],
+                if (aviso != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(
+                      '⚠ $aviso',
+                      style: const TextStyle(color: Marca.ambar, fontSize: 12),
+                    ),
+                  ),
+              ],
+            ),
           );
         }
 
-        Widget seccion(
-          IconData ic,
-          String t,
-          String ayuda,
-          List<Widget> hijos,
-        ) => Container(
-          margin: const EdgeInsets.only(bottom: 14),
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            border: Border.all(color: Marca.borde),
-            borderRadius: BorderRadius.circular(12),
+        Widget par(Widget a, Widget b) => Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: a),
+            const SizedBox(width: 8),
+            Expanded(child: b),
+          ],
+        );
+
+        Widget banda(String nombre, String permiso, bool habil) => Container(
+          margin: const EdgeInsets.only(bottom: 10),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: const BoxDecoration(
+            color: bandaEf,
+            border: Border(left: BorderSide(color: azulEf, width: 3)),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          child: Wrap(
+            spacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Row(
-                children: [
-                  Icon(ic, size: 18, color: Marca.azul),
-                  const SizedBox(width: 8),
-                  Text(t, style: const TextStyle(fontWeight: FontWeight.w700)),
-                  const SizedBox(width: 8),
-                  Flexible(
-                    child: Text(
-                      ayuda,
-                      style: const TextStyle(
-                        color: Marca.tintaSuave,
-                        fontSize: 12,
-                      ),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ],
+              Text(
+                nombre.toUpperCase(),
+                style: const TextStyle(
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFF0F2F55),
+                  letterSpacing: 0.3,
+                ),
               ),
-              const SizedBox(height: 12),
-              ...hijos,
+              Text(
+                'Permiso $permiso',
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: rotuloEf,
+                ),
+              ),
+              if (!habil)
+                const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.lock, size: 12, color: Color(0xFF8A5300)),
+                    SizedBox(width: 3),
+                    Text(
+                      'Sin permiso: solo se ve',
+                      style: TextStyle(fontSize: 12, color: Color(0xFF8A5300)),
+                    ),
+                  ],
+                ),
             ],
           ),
         );
 
-        Widget impresora(ImpresoraEst i) {
-          final ruta = v[i.ruta];
-          return seccion(Icons.print_outlined, i.titulo, i.ayuda, [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SizedBox(
-                  width: 96,
-                  child: TextField(
-                    controller: nums[i.num],
-                    enabled: puede,
-                    keyboardType: TextInputType.number,
-                    inputFormatters: [
-                      FilteringTextInputFormatter.digitsOnly,
-                      LengthLimitingTextInputFormatter(3),
-                    ],
-                    decoration: const InputDecoration(
-                      labelText: 'Número',
-                      isDense: true,
-                    ),
-                    onChanged: (x) => v[i.num] = x,
+        Widget nota(String t) => Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Padding(
+                padding: EdgeInsets.only(top: 1, right: 4),
+                child: Icon(Icons.info_outline, size: 14, color: rotuloEf),
+              ),
+              Expanded(
+                child: Text(
+                  t,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: rotuloEf,
+                    height: 1.4,
                   ),
                 ),
-                const SizedBox(width: 12),
-                if (i.formato != null) ...[
-                  Expanded(
-                    flex: 5,
-                    child: combo(i.formato!, 'Formato', 'El formato'),
-                  ),
-                  const SizedBox(width: 12),
-                ],
-                Expanded(
-                  flex: 2,
-                  child: combo(i.ancho, 'Ancho de papel', 'El ancho'),
-                ),
-              ],
-            ),
-            // La ruta solo a quien hoy imprime por Bluetooth (2) o Bridge (3): decisión del dueño, como la web.
-            if (ruta == '2' || ruta == '3') ...[
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                initialValue: ruta,
-                decoration: const InputDecoration(
-                  labelText: 'Ruta de impresión',
-                  isDense: true,
-                ),
-                items: const [
-                  DropdownMenuItem(value: '2', child: Text('Bluetooth')),
-                  DropdownMenuItem(
-                    value: '3',
-                    child: Text('Bridge (app Android)'),
-                  ),
-                  DropdownMenuItem(value: '4', child: Text('WebSocket')),
-                ],
-                onChanged: puede ? (x) => set(() => v[i.ruta] = x!) : null,
               ),
             ],
-          ]);
+          ),
+        );
+
+        // La ruta solo a quien hoy imprime por Bluetooth (2) o Bridge (3): decisión del dueño, como la web.
+        bool conRuta() =>
+            impresorasEstacion.any((i) => v[i.ruta] == '2' || v[i.ruta] == '3');
+
+        Widget impresora(ImpresoraEst i, bool ultima) {
+          final ruta = v[i.ruta];
+          final numero = rotulo(
+            'N.º de impresora',
+            TextField(
+              controller: nums[i.num],
+              enabled: puedeImp,
+              keyboardType: TextInputType.number,
+              inputFormatters: [
+                FilteringTextInputFormatter.digitsOnly,
+                LengthLimitingTextInputFormatter(3),
+              ],
+              decoration: deco(),
+              onChanged: (x) => v[i.num] = x,
+            ),
+          );
+          final ancho = combo(
+            i.ancho,
+            'Ancho',
+            'El ancho de ${i.titulo}',
+            puedeImp,
+          );
+          final formato = i.formato == null
+              ? null
+              : combo(
+                  i.formato!,
+                  'Formato',
+                  'El formato de ${i.titulo}',
+                  puedeImp,
+                );
+          final selRuta = ruta == '2' || ruta == '3'
+              ? rotulo(
+                  'Ruta',
+                  DropdownButtonFormField<String>(
+                    initialValue: ruta,
+                    isExpanded: true,
+                    decoration: deco(),
+                    items: const [
+                      DropdownMenuItem(value: '2', child: Text('Bluetooth')),
+                      DropdownMenuItem(value: '3', child: Text('Bridge')),
+                      DropdownMenuItem(value: '4', child: Text('WebSocket')),
+                    ],
+                    onChanged: puedeImp
+                        ? (x) => set(() => v[i.ruta] = x!)
+                        : null,
+                  ),
+                )
+              : null;
+          final doc = Text(
+            i.titulo,
+            style: const TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w600,
+              color: Color(0xFF1E3A5F),
+            ),
+          );
+          // Celular: el documento arriba, N.º + Ancho (+ Ruta) en una fila y el Formato a lo ancho debajo
+          // (.ef-movil .ef-imp). Escritorio: un renglón por impresora, como la lista de la web.
+          final cuerpoImp = angosto
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    doc,
+                    const SizedBox(height: 8),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(flex: 2, child: numero),
+                        const SizedBox(width: 8),
+                        Expanded(flex: 2, child: ancho),
+                        if (selRuta != null) ...[
+                          const SizedBox(width: 8),
+                          Expanded(flex: 3, child: selRuta),
+                        ],
+                      ],
+                    ),
+                    if (formato != null) ...[
+                      const SizedBox(height: 8),
+                      formato,
+                    ],
+                  ],
+                )
+              : Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    SizedBox(
+                      width: 110,
+                      child: Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: doc,
+                      ),
+                    ),
+                    SizedBox(width: 110, child: numero),
+                    const SizedBox(width: 8),
+                    Expanded(child: formato ?? const SizedBox()),
+                    const SizedBox(width: 8),
+                    SizedBox(width: 90, child: ancho),
+                    if (conRuta()) ...[
+                      const SizedBox(width: 8),
+                      SizedBox(width: 120, child: selRuta ?? const SizedBox()),
+                    ],
+                  ],
+                );
+          return Container(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            decoration: ultima
+                ? null
+                : const BoxDecoration(
+                    border: Border(
+                      bottom: BorderSide(color: Color(0xFFE3EBF5)),
+                    ),
+                  ),
+            child: cuerpoImp,
+          );
         }
 
         Widget cuerpo() {
@@ -3222,138 +3365,262 @@ Future<Map<String, dynamic>?> dialogoEstacion(
           if (d == null)
             return const Center(child: CircularProgressIndicator());
           final f = d!.fila;
+          final usu = d!.usuarios;
+          final det = '${f['Detalle'] ?? ''}'.trim();
           return ListView(
             children: [
-              Text(
-                '${f['EstacionNombre'] ?? 'Estación'} #${d!.id}'
-                '${'${f['Detalle'] ?? ''}'.trim().isEmpty ? '' : ' · ${f['Detalle']}'}'
-                ' · ${d!.usuarios.length} usuario${d!.usuarios.length == 1 ? '' : 's'}',
-                style: const TextStyle(color: Marca.tintaSuave),
-              ),
-              if (!puede)
-                Container(
-                  margin: const EdgeInsets.only(top: 10),
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: Marca.ambar.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: const Text(
-                    'Solo lectura: cambiar la configuración de la estación requiere el permiso 130, o el 840 (configurar la propia).',
+              banda('Administrativo', d!.permisoAdministrativo, puedeAdm),
+              if ('${f['EstacionNombre'] ?? ''}'.trim().isNotEmpty ||
+                  det.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(
+                    [
+                      '${f['EstacionNombre'] ?? ''}'.trim(),
+                      det,
+                    ].where((x) => x.isNotEmpty).join(' · '),
+                    style: const TextStyle(color: rotuloEf, fontSize: 13),
                   ),
                 ),
-              const SizedBox(height: 14),
-              const Text(
-                'VENTAS',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: Marca.tintaSuave,
-                  letterSpacing: 0.6,
-                ),
+              combo('BodegaCodigo', 'Bodega', 'La bodega', puedeAdm),
+              const SizedBox(height: 8),
+              par(
+                combo('Caja', 'Caja', 'La caja', puedeAdm),
+                combo('TipoPrecio', 'Tipo de precio', 'El precio', puedeAdm),
               ),
               const SizedBox(height: 8),
-              for (final i in impresorasEstacion.take(3)) impresora(i),
-              seccion(
-                Icons.sell_outlined,
-                'Precio',
-                'Tipo de precio con que vende',
-                [combo('TipoPrecio', 'Tipo precio', 'El precio')],
+              rotulo(
+                'Usuarios que usan esta estación (${usu.length})',
+                usu.isEmpty
+                    ? const Text(
+                        'Ningún usuario tiene asignada esta estación.',
+                        style: TextStyle(color: rotuloEf, fontSize: 13),
+                      )
+                    : Column(
+                        children: [
+                          for (final u in usu)
+                            Container(
+                              margin: const EdgeInsets.only(bottom: 4),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 8,
+                              ),
+                              decoration: BoxDecoration(
+                                border: Border.all(
+                                  color: const Color(0xFFDBE5F1),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  const Icon(Icons.person, size: 18),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      '${u['nom'] ?? ''}',
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                  Text(
+                                    '${u['cod'] ?? ''}',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      color: Color(0xFF7F9CBA),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                        ],
+                      ),
               ),
-              const Text(
-                'CAJAS',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: Marca.tintaSuave,
-                  letterSpacing: 0.6,
+              nota(
+                'El puesto, la oficina y el detalle se cambian en Configuración → Estaciones. '
+                'Los usuarios se asignan ahí también.',
+              ),
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 12),
+                child: Divider(height: 2, thickness: 2, color: bordeEf),
+              ),
+              banda('Impresoras', d!.permisoImpresoras, puedeImp),
+              for (var k = 0; k < impresorasEstacion.length; k++)
+                impresora(
+                  impresorasEstacion[k],
+                  k == impresorasEstacion.length - 1,
                 ),
-              ),
-              const SizedBox(height: 8),
-              seccion(
-                Icons.point_of_sale_outlined,
-                'Caja',
-                'Caja de la estación',
-                [combo('Caja', 'Caja', 'La caja')],
-              ),
-              impresora(impresorasEstacion[3]),
-              const Text(
-                'INVENTARIO',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: Marca.tintaSuave,
-                  letterSpacing: 0.6,
+              if (conRuta())
+                nota(
+                  'La ruta solo sale en las impresoras que imprimen por Bluetooth o Bridge desde este equipo. '
+                  'Si la pasa a WebSocket, ya no vuelve a aparecer.',
                 ),
-              ),
-              const SizedBox(height: 8),
-              seccion(
-                Icons.inventory_2_outlined,
-                'Bodega',
-                'De donde sale la mercadería',
-                [combo('BodegaCodigo', 'Bodega', 'La bodega')],
-              ),
+              const SizedBox(height: 12),
             ],
+          );
+        }
+
+        final aviso = error.isNotEmpty && d != null
+            ? Text(error, style: const TextStyle(color: Marca.rojo))
+            : null;
+        final guardar = Tooltip(
+          message: d == null
+              ? ''
+              : puede
+              ? 'Guardar en el servidor (necesita internet)'
+              : 'Sin permiso (130, o 840 para la propia)',
+          child: FilledButton.icon(
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFF22C55E),
+              foregroundColor: Colors.white,
+              shape: const RoundedRectangleBorder(),
+              textStyle: const TextStyle(fontWeight: FontWeight.w700),
+            ),
+            onPressed: d == null || !puede || guardando
+                ? null
+                : () async {
+                    set(() {
+                      guardando = true;
+                      error = '';
+                    });
+                    // Los combos que muestran el primero de la lista porque lo guardado ya no está: se manda ese.
+                    final valores = Map<String, String>.of(v);
+                    for (final k in valores.keys.toList()) {
+                      final ops = d!.opciones(k);
+                      if (!k.endsWith('Num') &&
+                          !k.endsWith('Ruta') &&
+                          ops.isNotEmpty &&
+                          !ops.any((o) => o.cod == valores[k])) {
+                        valores[k] = ops.first.cod;
+                      }
+                    }
+                    final (e, cfg) = await ec.guardar(valores);
+                    if (!ctx.mounted) return;
+                    if (e.isEmpty) {
+                      Navigator.pop(ctx, cfg ?? const {});
+                    } else {
+                      set(() {
+                        guardando = false;
+                        error = e;
+                      });
+                    }
+                  },
+            icon: const Icon(Icons.check),
+            label: Text(guardando ? 'Guardando…' : 'Guardar'),
+          ),
+        );
+
+        if (angosto) {
+          return Dialog.fullscreen(
+            child: Scaffold(
+              backgroundColor: Colors.white,
+              body: SafeArea(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.fromLTRB(16, 6, 6, 6),
+                      color: azulEf,
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.settings_outlined,
+                            color: Colors.white,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              'Editar estación${d == null ? '' : ' #${d!.id}'}',
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 17,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            color: const Color(0x33FFFFFF),
+                            child: const Text(
+                              'CF-006',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 10,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          IconButton(
+                            key: const Key('cf006-cerrar'),
+                            tooltip: 'Cerrar',
+                            onPressed: () => Navigator.pop(ctx),
+                            icon: const Icon(Icons.close, color: Colors.white),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                        child: cuerpo(),
+                      ),
+                    ),
+                    if (aviso != null)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                        child: aviso,
+                      ),
+                    const Divider(height: 1),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: TextButton(
+                              style: TextButton.styleFrom(
+                                minimumSize: const Size.fromHeight(50),
+                                backgroundColor: const Color(0xFFEEF4FB),
+                                foregroundColor: const Color(0xFF4B5D73),
+                                shape: const RoundedRectangleBorder(),
+                                textStyle: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 16,
+                                ),
+                              ),
+                              onPressed: () => Navigator.pop(ctx),
+                              child: const Text('Cancelar'),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(child: SizedBox(height: 50, child: guardar)),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           );
         }
 
         return AlertDialog(
           title: tituloDialogo(
-            'Configuración de la estación',
+            'Editar estación${d == null ? '' : ' #${d!.id}'}',
             codigo: 'CF-006',
             icono: Icons.settings_outlined,
           ),
           content: SizedBox(width: 680, height: 560, child: cuerpo()),
           actions: [
-            if (error.isNotEmpty && d != null)
-              Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: Text(error, style: const TextStyle(color: Marca.rojo)),
-              ),
+            if (aviso != null)
+              Padding(padding: const EdgeInsets.only(right: 8), child: aviso),
             TextButton(
               onPressed: () => Navigator.pop(ctx),
               child: const Text('Cancelar'),
             ),
-            Tooltip(
-              message: d == null
-                  ? ''
-                  : puede
-                  ? 'Guardar en el servidor (necesita internet)'
-                  : 'Sin permiso (130, o 840 para la propia)',
-              child: FilledButton.icon(
-                onPressed: d == null || !puede || guardando
-                    ? null
-                    : () async {
-                        set(() {
-                          guardando = true;
-                          error = '';
-                        });
-                        // Los combos que muestran el primero de la lista porque lo guardado ya no está: se manda ese.
-                        final valores = Map<String, String>.of(v);
-                        for (final k in valores.keys.toList()) {
-                          final ops = d!.opciones(k);
-                          if (!k.endsWith('Num') &&
-                              !k.endsWith('Ruta') &&
-                              ops.isNotEmpty &&
-                              !ops.any((o) => o.cod == valores[k])) {
-                            valores[k] = ops.first.cod;
-                          }
-                        }
-                        final (e, cfg) = await ec.guardar(valores);
-                        if (!ctx.mounted) return;
-                        if (e.isEmpty) {
-                          Navigator.pop(ctx, cfg ?? const {});
-                        } else {
-                          set(() {
-                            guardando = false;
-                            error = e;
-                          });
-                        }
-                      },
-                icon: const Icon(Icons.check),
-                label: Text(guardando ? 'Guardando…' : 'Guardar'),
-              ),
-            ),
+            guardar,
           ],
         );
       },

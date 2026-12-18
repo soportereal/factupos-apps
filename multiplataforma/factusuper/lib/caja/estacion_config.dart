@@ -84,13 +84,28 @@ class DatosEstacion {
   final List<Map<String, dynamic>> usuarios;
   final bool puedeGuardar;
   final Map<String, List<Opcion>> listas;
+
+  /// #4475 — lo que devuelve estacion_editar_permisos(): cada sección con su permiso (840 administrativo,
+  /// 898 impresoras), como la web. Sin el dato (servidor viejo) manda `puedeGuardar` para las dos.
+  final Map<String, dynamic> permisos;
   DatosEstacion(
     this.id,
     this.fila,
     this.usuarios,
     this.puedeGuardar,
-    this.listas,
-  );
+    this.listas, {
+    this.permisos = const {},
+  });
+
+  bool get puedeAdministrativo => permisos.containsKey('administrativo')
+      ? permisos['administrativo'] == true
+      : puedeGuardar;
+  bool get puedeImpresoras => permisos.containsKey('impresoras')
+      ? permisos['impresoras'] == true
+      : puedeGuardar;
+  String get permisoAdministrativo =>
+      '${permisos['permisoAdministrativo'] ?? '840'}';
+  String get permisoImpresoras => '${permisos['permisoImpresoras'] ?? '898'}';
 
   factory DatosEstacion.desde(Map<String, dynamic> j) {
     final d = Map<String, dynamic>.from(j['data'] as Map? ?? const {});
@@ -122,6 +137,7 @@ class DatosEstacion {
               ),
         ],
       },
+      permisos: Map<String, dynamic>.from(j['permisos'] as Map? ?? const {}),
     );
   }
 
