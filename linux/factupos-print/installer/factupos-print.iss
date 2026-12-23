@@ -26,7 +26,7 @@
 
 #define MyAppName "FactuPOS Print"
 #define MyAppId "factupos-print"
-#define MyAppVersion "4.67"
+#define MyAppVersion "4.68"
 #define MyAppPublisher "Soporte Real SRL"
 #define MyAppURL "https://soportereal.com"
 #define MyAppExeName "factupos-print.exe"
@@ -112,3 +112,17 @@ Filename: "{app}\{#MyAppExeName}"; Parameters: "--hidden"; \
 ; Cerrar el proceso antes de desinstalar (si esta corriendo).
 Filename: "{sys}\taskkill.exe"; Parameters: "/f /im {#MyAppExeName}"; \
     Flags: runhidden; RunOnceId: "KillFactuposPrint"
+
+[Code]
+// #4771: antes de reemplazar el .exe se cierra el programa Y su vigilante (es el mismo .exe). La marca le dice al
+// vigilante que no lo reabra y a la bitacora que el cierre fue por instalacion.
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  R: Integer;
+begin
+  if DirExists(ExpandConstant('{app}')) then
+    SaveStringToFile(ExpandConstant('{app}\instalando.marca'), '1', False);
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/f /im {#MyAppExeName}', '', SW_HIDE, ewWaitUntilTerminated, R);
+  Sleep(1500);
+  Result := '';
+end;

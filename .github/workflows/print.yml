@@ -2,7 +2,7 @@ name: Build Print Windows EXE
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, 'print-**' ]
     paths:
       - 'linux/factupos-print/**'
       - '.github/workflows/print.yml'
@@ -33,8 +33,20 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r linux/factupos-print/requirements-build.txt
 
+      # win32timezone: lo carga win32print.EnumJobs al leer la fecha de cada trabajo; sin él, «Limpiar cola» falla (#4770)
       - name: Build .exe with PyInstaller (${{ matrix.arch }})
-        run: pyinstaller --onefile --windowed --icon linux/factupos-print/installer/factupos-print.ico --name FactuPOS_Print${{ matrix.suffix }} linux/factupos-print/factupos_print_client.py
+        run: pyinstaller --onefile --windowed --hidden-import win32timezone --icon linux/factupos-print/installer/factupos-print.ico --name FactuPOS_Print${{ matrix.suffix }} linux/factupos-print/factupos_print_client.py
+
+      # #4771: el .exe compilado, corriendo en Windows: matar y reabrir, una sola copia, apagado, actualización.
+      # Los dominios reales se bloquean: esta máquina no debe aparecer en el panel ni en la cola.
+      - name: Probar el .exe en Windows
+        shell: pwsh
+        timeout-minutes: 12
+        run: |
+          Add-Content "$env:windir\System32\drivers\etc\hosts" "`n127.0.0.1 soportereal.com`n127.0.0.1 print.invefacon.com`n127.0.0.1 print.invefacon.net`n127.0.0.1 print.factupos.com"
+          ipconfig /flushdns | Out-Null
+          pip install "websockets<13"
+          python linux/factupos-print/pruebas/prueba_windows.py dist/FactuPOS_Print${{ matrix.suffix }}.exe
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4

@@ -31,6 +31,7 @@ import sys
 import os
 import time
 import threading
+import queue as queue_mod
 import logging
 import socket
 import subprocess
@@ -83,6 +84,16 @@ DATA_DIR = _dir_datos()
 CONFIG_FILE = os.path.join(DATA_DIR, 'config.json')
 LOG_FILE = os.path.join(DATA_DIR, 'print_client.log')
 
+# #4771 Bitácora de cierres, vigilante y copia única: solo Windows. En Linux el archivo puede no existir (el
+# auto-update de allá reemplaza únicamente este .py). El vigilante es este mismo .exe con --vigilar: sale antes de
+# cargar la ventana y de abrir el log.
+vig = None
+if IS_WINDOWS:
+    import print_vigilante as vig
+    if len(sys.argv) == 3 and sys.argv[1] == '--vigilar':
+        vig.vigilar(int(sys.argv[2]), DATA_DIR)
+        sys.exit(0)
+
 # Auto-update en Linux: el .deb instala el .py crudo (no es un binario frozen),
 # así que NO se puede usar el flujo de Windows (.exe + updater.bat). En su lugar
 # se reemplaza el propio .py en sitio (el postinst deja /opt/factupos-print en
@@ -109,9 +120,6 @@ LINUX_VERSION_URLS = [
 ]
 # Cada cuántos segundos revisa la versión el chequeo periódico (Linux). 600 = 10 min.
 UPDATE_CHECK_INTERVAL = 600
-# El servidor de colas expone una API HTTP en el puerto del WS + 1 (9300 → 9301).
-# Se usa para vaciar la cola del servidor (POST /job-delete).
-HTTP_API_PORT = 9301
 # PUERTO LOCAL (#1778, FactuSuper): la web del MISMO equipo le entrega el trabajo directo a la
 # app cuando NO hay internet (con internet todo sigue por la nube). Solo escucha en 127.0.0.1:
 # desde la red no se alcanza. 9302 y no 8765 porque el 8765 es del Bridge (ruta 3) y pueden
@@ -187,7 +195,7 @@ except Exception as _e:
 
 # VERSION por plataforma (canales independientes): en Linux la app consulta su propio
 # archivo (print_client_version_linux.json en invefacon); en Windows lo anuncia el WS.
-VERSION = ("4.74" if IS_LINUX else "4.67")  # 4.74(linux)/4.67(win): #1995 BASCULA T-Scale (indicador BWS de demorest, COM3 Prolific 9600 8N1): la trama «ST,GS,    0.00KG» se lee con su propio formato: US = en movimiento (antes el generico la daba por ESTABLE), OL = sobrecarga (no valida), NT = neto, TR = tara (no valida), g -> kg. #3593 la COTIZACION en hoja carta (FIPVIVI005) no imprimia el "Detalle:" del documento (solo la factura lo hacia); ahora sale debajo del TOTAL. El texto del detalle se escapa (un & o < suelto reventaba el PDF entero) y respeta los enter. 4.73(linux)/4.66(win): #1995 BASCULA / ROMANA por puerto serie (Rice Lake 480 Legend Plus en modo stream, trama <STX><signo><peso7><L|K><G|N><estado>; parser generico de respaldo). Hilo propio que lee el COM sin parar y guarda la ultima lectura; se reintenta cada 5 s y NUNCA tumba la impresion. Lectura con mas de vigenciaMs (2000) no es valida. Modo SIMULADOR. Ultimas 50 tramas crudas. Boton "Bascula" en el encabezado: puerto/baudios/bits/paridad/parada/formato/vigencia, Guardar en caliente, Probar sin guardar, peso grande en vivo. Puerto local 9302: GET /bascula (una lectura) · GET /bascula/vivo (text/event-stream: al cambiar, max 5/s, latido 1 s) · GET /bascula/diag. Windows: pyserial en requirements-build. 4.72(linux)/4.65(win): #3226 sin conexion al servidor de impresion, la app consulta soportereal.com/api/ping.php (una vez por minuto como mucho) y la ventana dice "Sin internet en este equipo" o "Hay internet, pero no llega al servidor de impresion" en lugar de solo "Sin conexion". 4.71(linux)/4.64(win): #2886 AL ABRIR avisa su version a soportereal.com/api/apps/version.php (equipo_id = machine-id / MachineGuid, nombre = clientId, empresa con mas impresoras). Lo guarda dbcontrol.app_instalada por el API del .10 y se ve en el panel: Monitoreo > Control de versiones de apps (AD-VAP-001). Solo al abrir, en segundo plano; si falla no pasa nada. 4.70(linux)/4.63(win): #2886 encabezado NEGRO (el fondo del logo de FactuPOS IA) con texto blanco/gris claro y una linea verde agua (color del cubo) debajo. 4.69(linux)/4.62(win): #2886 ICONOS (y se quita el boton "Asistente IA" de la 4.68/4.61, que no era lo pedido). 4.68(linux)/4.61(win) = boton Asistente IA (publicada y reemplazada el mismo dia). La barra de tareas, la bandeja, el titulo, el .exe y el menu usan un icono de IMPRESORA (antes el cuadro verde con la F); arriba a la izquierda de la ventana va el logo de FactuPOS IA (el de la app web, pwa-icons). Las imagenes van EMBEBIDAS en el .py (LOGO_48_B64 / ICONO_32_B64 / ICONO_128_B64) porque el auto-update de Linux solo cambia el .py. 4.67(linux)/4.60(win): #2886 VENTANA PRINCIPAL REDISEÑADA (solo interfaz, la impresion no cambia). Bajo la version dice si esta AL DIA ("✓ Ultima version · hh:mm" / "Actualizando a vX" / "No se pudo revisar"), con el estado que el chequeo deja en PrintQueueClient.estado_version. Contadores en tarjetas (Impresos / Errores / Impresoras), tabla en tarjeta con filas alternas y mensaje cuando no hay impresoras, "+ Agregar impresora" en verde y "Quitar" en rojo aparte; Editar/Probar/Limpiar/Quitar grises hasta marcar una fila (doble clic = Editar). Registro abajo empacado ANTES que la tabla: en pantallas chicas se achica la tabla, no los botones. Centrado con el tamaño real (restaba 440 fijos y quedaba corrida). Sin emojis fuera del BMP (Tk viejo de Windows se cae). 4.66(linux)/4.59(win): #2768 DISEÑO del PDF de la empresa (Configuracion > Preferencias > Diseño de factura / de cotizacion). En el JSON del 005 el servidor manda ademas `pdf_b64` = el PDF ya armado con el diseño escogido (con ORIGINAL/COPIA adentro): la app lo imprime por el MISMO camino silencioso del 005 (SumatraPDF / lp), sacado a _imprimir_pdf_silencioso(). Si no viene o no es un PDF, sigue con el 005 de siempre. Una app vieja ignora el campo: nunca imprime basura. 4.65(linux)/4.58(win): #1995 GET /peso?url=http://<IP privada>/ruta en el puerto local 9302 = PUENTE para «Leer peso»: la pagina no puede leer una romana de la red (sin CORS, y no hay clave para ponerselo) y la app si. Solo http, solo IPv4 privada (ni internet ni 127.x), solo GET, sin redirecciones, 5 s, 64 KB, mismo control de origen que /print. /ping anuncia peso:true. 4.57(win): #1986 el auto-update bajaba SIEMPRE el .exe de 64 bits (un solo downloadUrl) y en una PC de 32 bits el programa quedaba reemplazado por uno que no arranca ("se actualiza y se cierra"). Ahora elige el .exe segun la arquitectura de WINDOWS y revisa el ejecutable descargado antes de reemplazarse. Linux sin cambios. 4.64(linux)/4.56(win): #1905 tambien en Windows: el formulario frena una ruta de Linux (/dev/...) en un puerto directo y deja LPTx/COMx en mayuscula sin ":"; el error de puerto inexistente (errno 2 o 22 en Windows) dice que hacer. Linux sin cambio de comportamiento. 4.63(linux): #1905 dispositivo directo escrito en MAYUSCULAS (/DEV/USB/LP0) no existe en Linux: por la nube salia igual porque tomaba otro perfil de la cola, por el puerto local sin internet fallaba. normalizar_dispositivo() usa la minuscula si la ruta tal cual no existe; el formulario la guarda en minuscula y avisa si el dispositivo no existe; el error ahora dice que hacer. Windows sin cambios (LPT/COM no distinguen mayusculas). 4.62(linux)/4.55(win): el puerto local 9302 no aceptaba paginas de invefacon.net (dominio de entrada por Kolbi, ver guardian_enlace.js): un cliente que entraba por ahi no podia imprimir sin internet. Se agrega a PUERTO_LOCAL_DOMINIOS; Android 3.9.6 usa la misma lista y el mismo puerto (dueño: «que los 3 escuchen el mismo puerto»). 4.61(linux)/4.54(win): PUERTO LOCAL 127.0.0.1:9302 (#1778, FactuSuper). Regla del dueño: la unica parte que necesita internet es mandar la venta a procesar; imprimir tiene que salir igual sin internet. La web arma el documento en el equipo y lo entrega a la app por 127.0.0.1:9302 (GET /ping, POST /print {queue, data base64|text, empresa?, jobId?}); sale por el MISMO imprimir_trabajo() que los trabajos de la nube (separado de _handle_print_job, que ahora solo hace el ACK), con la impresora, corte, cajon y letra de esa cola. Solo 127.0.0.1 (desde la red no se alcanza) y solo paginas de factupos.com/soportereal.com/invefacon.com/factupos.local (CORS + Private-Network); jobId repetido no reimprime; un trabajo a la vez (IMPRESION_LOCK) entre nube y puerto local. 9302 y no 8765: el 8765 es del Bridge. Si el puerto esta ocupado la app sigue por la nube. 4.60(linux)/4.53(win): #760 (Francisco Aguero, ferrebribri) IMPRESION QUE SE CORTA SOLA. Una matricial Epson tiene el buffer de entrada chico: si se le entrega un documento largo de un solo write, imprime hasta donde le alcanzo y el resto SE PIERDE. No da error — el trabajo sale como "impreso" y el papel termina a mitad. Se vio con una proforma de 19 lineas (~90 renglones): salieron TODAS las lineas y se corto justo antes de los totales. El envio en trozos con pausa ya existia pero SOLO para termicas (print_raw_thermal); las matriciales seguian yendo de un tiro. Ahora el troceo es UNO SOLO (_escribir_en_trozos) y lo usan print_raw (RAW de Windows) y print_raw_virtual_port (LPTx / /dev/usb/lpX), que es el camino sin spooler y por lo tanto el que de verdad pierde bytes. 🔑 El flush va DENTRO del bucle: sin el, Python junta los trozos en su propio buffer y la pausa no sirve de nada. Se puede afinar POR IMPRESORA con chunkSize/chunkDelay en el perfil, sin tocar el programa. Linux por CUPS (lp) no cambia: ahi el control de flujo lo hace el spooler. 4.59(linux): ventana mas ancha. La tabla de impresoras cortaba "Impresora" y "Modo/Opciones" — justo las dos que uno mira para saber por donde sale cada cola, y peor desde 4.58 que la columna de impresora lleva el transporte adelante ("Red · 192.168.1.50:9100"). Ancho 880->1160 y columnas con minwidth+stretch. El alto se limita al de la PANTALLA (min(800, alto-120)): en cajas de 1366x768 una ventana de 800 dejaba los botones fuera del monitor, sin forma de llegarles. Mismo cuidado en el formulario de impresora. 4.58(linux): PARIDAD DE TRANSPORTES CON ANDROID. Cada impresora ahora tiene `transport` y el formulario cambia los campos segun cual se elija, igual que el FactuPOS Print de Android. NUEVOS: **ip** (socket 9100, con tope duro de 20s en hilo aparte porque una impresora de red puede aceptar la conexion y colgarse -> congelaria toda la cola; boton "Probar conexion" antes de guardar), **serial** de verdad con pyserial fijando baudios 8N1 (antes se abria /dev/ttyUSB0 como archivo y se heredaba la velocidad del puerto = simbolos raros), **bluetooth** por RFCOMM con el socket NATIVO de Python (AF_BLUETOOTH, sin pybluez; envio en chunks de 256 como en Android). USB ya funcionaba via CUPS o /dev/usb/lp0. `despachar_raw()` es el UNICO punto de salida (equivale a PrinterManager.printBytes de Android) y "Probar" usa ese mismo camino. Migracion automatica: los perfiles de campo deducen su transport y **siguen imprimiendo igual** (un serial migrado sin baudios usa el metodo viejo a proposito). Agregar y Editar eran 354 lineas calcadas -> un solo `_dialogo_impresora`. Las filas de la tabla ahora se identifican por INDICE y no comparando textos (Quitar borraba TODOS los perfiles que coincidieran en cola+empresa+impresora). 4.57(linux): INSTALACION a prueba de balas. (1) config.json y el log ya no matan el arranque: si la carpeta de la app no es escribible se cae a ~/.config/factupos-print (antes el FileHandler del log reventaba a nivel de modulo, ANTES de la ventana -> "instale y no abre / solo con sudo", sin proceso ni mensaje porque el .desktop va con Terminal=false). (2) --hidden por fin SE LEE: oculta solo desde el autostart; abierta del menu se VE (antes se ocultaba siempre y en GNOME sin AppIndicator quedaba inalcanzable). (3) el .deb trae /opt/factupos-print ya en 0777 y con icono de escritorio, asi no depende de que el postinst corra. 4.56(linux)/4.52(win): boton "Limpiar cola" en MainWindow — cancela los trabajos pegados en el spooler del equipo (win32print JOB_CONTROL_DELETE / CUPS `cancel -a`) Y borra del servidor los jobs 'queued' de esa cola (POST /job-delete con {empresa,queue}, rama NUEVA en server.js de la .17). Hay que vaciar las DOS: si solo se limpia el spooler, el server re-entrega los pendientes al reconectar (flushPendingJobs); si solo se limpia el server, lo ya spooleado igual sale por la impresora. Las impresoras por puerto virtual (/dev/usb*, COM*) no pasan por el spooler → solo se limpia la del server. 4.55(linux): PRUEBA de auto-update (sin cambios funcionales). 4.54(linux)/4.51(win): factura FIPVIVI005 — linea "Detalle:" (instrucciones de entrega) ahora 12pt y TODA en negrita (estilo DetalleGrande; antes N8=8pt con solo el rotulo en negrita). Pedido reporte #111 (Cpinto). 4.53(linux)/4.50(win): auto-update SOLO si el server reporta version MAYOR (antes era '!=', que hacia downgrade/loop si el manifest quedaba atras). Nuevo helper _version_gt compara por componentes numericos. 4.49: auto-update en LINUX — el .deb instala el .py crudo (no frozen) asi que el flujo Windows (.exe+updater.bat) no aplicaba; ahora en Linux se baja el .py de factupos.com/downloads, se valida version+integridad, se reemplaza en sitio (/opt es 777, sin sudo) y el proceso se re-lanza desacoplado. El server WS no cambia (anuncia latestVersion del manifest); en Linux se ignora el downloadUrl del .exe. AL PUBLICAR: subir el .py a downloads/ en la MISMA version del manifest. 4.48: factura FIPVIVI005 — la etiqueta ORIGINAL/COPIA la decide el SERVIDOR (PHP) y manda un trabajo por hoja con json 'copia_etiqueta' (vacio = sin etiqueta; respeta el parametro 394). La app ya no itera copias ni rotula: imprime lo que le llega. Compat con web vieja (json 'copias' -> itera/rotula). 4.47: formato factura FIPVIVI005 — numeracion "Pagina X de Y", Codigo antes de Cabys, letra mas grande en detalle, "Recibido Conforme"/legal/ORIGINAL no se parte entre hojas (KeepTogether). 4.46: instalador Windows (Inno Setup) — autostart oculto + auto-update sin UAC (icacls Modify); se quitaron los checkboxes Auto-ocultar/Iniciar con el sistema (los maneja el instalador); arranque oculto con flag --hidden. 4.45: paridad con Linux — boton Probar (ticket A/B + cajon + corte), tipo de letra Epson A/B por impresora, look navy + version grande, letra grande. Conserva fix hashlib + barcode128 GDI propios de Windows.
+VERSION = ("4.74" if IS_LINUX else "4.68")  # 4.68(win): #4771 boton "Cerrar la aplicacion" con confirmacion (el "Salir" del icono pasa por la misma), bitacora de aperturas y cierres con motivo y error (en la maquina y en el panel), vigilante que la reabre si se cae, una sola copia por equipo. Todo en print_vigilante.py. 4.74(linux)/4.67(win): #1995 BASCULA T-Scale (indicador BWS de demorest, COM3 Prolific 9600 8N1): la trama «ST,GS,    0.00KG» se lee con su propio formato: US = en movimiento (antes el generico la daba por ESTABLE), OL = sobrecarga (no valida), NT = neto, TR = tara (no valida), g -> kg. #3593 la COTIZACION en hoja carta (FIPVIVI005) no imprimia el "Detalle:" del documento (solo la factura lo hacia); ahora sale debajo del TOTAL. El texto del detalle se escapa (un & o < suelto reventaba el PDF entero) y respeta los enter. 4.73(linux)/4.66(win): #1995 BASCULA / ROMANA por puerto serie (Rice Lake 480 Legend Plus en modo stream, trama <STX><signo><peso7><L|K><G|N><estado>; parser generico de respaldo). Hilo propio que lee el COM sin parar y guarda la ultima lectura; se reintenta cada 5 s y NUNCA tumba la impresion. Lectura con mas de vigenciaMs (2000) no es valida. Modo SIMULADOR. Ultimas 50 tramas crudas. Boton "Bascula" en el encabezado: puerto/baudios/bits/paridad/parada/formato/vigencia, Guardar en caliente, Probar sin guardar, peso grande en vivo. Puerto local 9302: GET /bascula (una lectura) · GET /bascula/vivo (text/event-stream: al cambiar, max 5/s, latido 1 s) · GET /bascula/diag. Windows: pyserial en requirements-build. 4.72(linux)/4.65(win): #3226 sin conexion al servidor de impresion, la app consulta soportereal.com/api/ping.php (una vez por minuto como mucho) y la ventana dice "Sin internet en este equipo" o "Hay internet, pero no llega al servidor de impresion" en lugar de solo "Sin conexion". 4.71(linux)/4.64(win): #2886 AL ABRIR avisa su version a soportereal.com/api/apps/version.php (equipo_id = machine-id / MachineGuid, nombre = clientId, empresa con mas impresoras). Lo guarda dbcontrol.app_instalada por el API del .10 y se ve en el panel: Monitoreo > Control de versiones de apps (AD-VAP-001). Solo al abrir, en segundo plano; si falla no pasa nada. 4.70(linux)/4.63(win): #2886 encabezado NEGRO (el fondo del logo de FactuPOS IA) con texto blanco/gris claro y una linea verde agua (color del cubo) debajo. 4.69(linux)/4.62(win): #2886 ICONOS (y se quita el boton "Asistente IA" de la 4.68/4.61, que no era lo pedido). 4.68(linux)/4.61(win) = boton Asistente IA (publicada y reemplazada el mismo dia). La barra de tareas, la bandeja, el titulo, el .exe y el menu usan un icono de IMPRESORA (antes el cuadro verde con la F); arriba a la izquierda de la ventana va el logo de FactuPOS IA (el de la app web, pwa-icons). Las imagenes van EMBEBIDAS en el .py (LOGO_48_B64 / ICONO_32_B64 / ICONO_128_B64) porque el auto-update de Linux solo cambia el .py. 4.67(linux)/4.60(win): #2886 VENTANA PRINCIPAL REDISEÑADA (solo interfaz, la impresion no cambia). Bajo la version dice si esta AL DIA ("✓ Ultima version · hh:mm" / "Actualizando a vX" / "No se pudo revisar"), con el estado que el chequeo deja en PrintQueueClient.estado_version. Contadores en tarjetas (Impresos / Errores / Impresoras), tabla en tarjeta con filas alternas y mensaje cuando no hay impresoras, "+ Agregar impresora" en verde y "Quitar" en rojo aparte; Editar/Probar/Limpiar/Quitar grises hasta marcar una fila (doble clic = Editar). Registro abajo empacado ANTES que la tabla: en pantallas chicas se achica la tabla, no los botones. Centrado con el tamaño real (restaba 440 fijos y quedaba corrida). Sin emojis fuera del BMP (Tk viejo de Windows se cae). 4.66(linux)/4.59(win): #2768 DISEÑO del PDF de la empresa (Configuracion > Preferencias > Diseño de factura / de cotizacion). En el JSON del 005 el servidor manda ademas `pdf_b64` = el PDF ya armado con el diseño escogido (con ORIGINAL/COPIA adentro): la app lo imprime por el MISMO camino silencioso del 005 (SumatraPDF / lp), sacado a _imprimir_pdf_silencioso(). Si no viene o no es un PDF, sigue con el 005 de siempre. Una app vieja ignora el campo: nunca imprime basura. 4.65(linux)/4.58(win): #1995 GET /peso?url=http://<IP privada>/ruta en el puerto local 9302 = PUENTE para «Leer peso»: la pagina no puede leer una romana de la red (sin CORS, y no hay clave para ponerselo) y la app si. Solo http, solo IPv4 privada (ni internet ni 127.x), solo GET, sin redirecciones, 5 s, 64 KB, mismo control de origen que /print. /ping anuncia peso:true. 4.57(win): #1986 el auto-update bajaba SIEMPRE el .exe de 64 bits (un solo downloadUrl) y en una PC de 32 bits el programa quedaba reemplazado por uno que no arranca ("se actualiza y se cierra"). Ahora elige el .exe segun la arquitectura de WINDOWS y revisa el ejecutable descargado antes de reemplazarse. Linux sin cambios. 4.64(linux)/4.56(win): #1905 tambien en Windows: el formulario frena una ruta de Linux (/dev/...) en un puerto directo y deja LPTx/COMx en mayuscula sin ":"; el error de puerto inexistente (errno 2 o 22 en Windows) dice que hacer. Linux sin cambio de comportamiento. 4.63(linux): #1905 dispositivo directo escrito en MAYUSCULAS (/DEV/USB/LP0) no existe en Linux: por la nube salia igual porque tomaba otro perfil de la cola, por el puerto local sin internet fallaba. normalizar_dispositivo() usa la minuscula si la ruta tal cual no existe; el formulario la guarda en minuscula y avisa si el dispositivo no existe; el error ahora dice que hacer. Windows sin cambios (LPT/COM no distinguen mayusculas). 4.62(linux)/4.55(win): el puerto local 9302 no aceptaba paginas de invefacon.net (dominio de entrada por Kolbi, ver guardian_enlace.js): un cliente que entraba por ahi no podia imprimir sin internet. Se agrega a PUERTO_LOCAL_DOMINIOS; Android 3.9.6 usa la misma lista y el mismo puerto (dueño: «que los 3 escuchen el mismo puerto»). 4.61(linux)/4.54(win): PUERTO LOCAL 127.0.0.1:9302 (#1778, FactuSuper). Regla del dueño: la unica parte que necesita internet es mandar la venta a procesar; imprimir tiene que salir igual sin internet. La web arma el documento en el equipo y lo entrega a la app por 127.0.0.1:9302 (GET /ping, POST /print {queue, data base64|text, empresa?, jobId?}); sale por el MISMO imprimir_trabajo() que los trabajos de la nube (separado de _handle_print_job, que ahora solo hace el ACK), con la impresora, corte, cajon y letra de esa cola. Solo 127.0.0.1 (desde la red no se alcanza) y solo paginas de factupos.com/soportereal.com/invefacon.com/factupos.local (CORS + Private-Network); jobId repetido no reimprime; un trabajo a la vez (IMPRESION_LOCK) entre nube y puerto local. 9302 y no 8765: el 8765 es del Bridge. Si el puerto esta ocupado la app sigue por la nube. 4.60(linux)/4.53(win): #760 (Francisco Aguero, ferrebribri) IMPRESION QUE SE CORTA SOLA. Una matricial Epson tiene el buffer de entrada chico: si se le entrega un documento largo de un solo write, imprime hasta donde le alcanzo y el resto SE PIERDE. No da error — el trabajo sale como "impreso" y el papel termina a mitad. Se vio con una proforma de 19 lineas (~90 renglones): salieron TODAS las lineas y se corto justo antes de los totales. El envio en trozos con pausa ya existia pero SOLO para termicas (print_raw_thermal); las matriciales seguian yendo de un tiro. Ahora el troceo es UNO SOLO (_escribir_en_trozos) y lo usan print_raw (RAW de Windows) y print_raw_virtual_port (LPTx / /dev/usb/lpX), que es el camino sin spooler y por lo tanto el que de verdad pierde bytes. 🔑 El flush va DENTRO del bucle: sin el, Python junta los trozos en su propio buffer y la pausa no sirve de nada. Se puede afinar POR IMPRESORA con chunkSize/chunkDelay en el perfil, sin tocar el programa. Linux por CUPS (lp) no cambia: ahi el control de flujo lo hace el spooler. 4.59(linux): ventana mas ancha. La tabla de impresoras cortaba "Impresora" y "Modo/Opciones" — justo las dos que uno mira para saber por donde sale cada cola, y peor desde 4.58 que la columna de impresora lleva el transporte adelante ("Red · 192.168.1.50:9100"). Ancho 880->1160 y columnas con minwidth+stretch. El alto se limita al de la PANTALLA (min(800, alto-120)): en cajas de 1366x768 una ventana de 800 dejaba los botones fuera del monitor, sin forma de llegarles. Mismo cuidado en el formulario de impresora. 4.58(linux): PARIDAD DE TRANSPORTES CON ANDROID. Cada impresora ahora tiene `transport` y el formulario cambia los campos segun cual se elija, igual que el FactuPOS Print de Android. NUEVOS: **ip** (socket 9100, con tope duro de 20s en hilo aparte porque una impresora de red puede aceptar la conexion y colgarse -> congelaria toda la cola; boton "Probar conexion" antes de guardar), **serial** de verdad con pyserial fijando baudios 8N1 (antes se abria /dev/ttyUSB0 como archivo y se heredaba la velocidad del puerto = simbolos raros), **bluetooth** por RFCOMM con el socket NATIVO de Python (AF_BLUETOOTH, sin pybluez; envio en chunks de 256 como en Android). USB ya funcionaba via CUPS o /dev/usb/lp0. `despachar_raw()` es el UNICO punto de salida (equivale a PrinterManager.printBytes de Android) y "Probar" usa ese mismo camino. Migracion automatica: los perfiles de campo deducen su transport y **siguen imprimiendo igual** (un serial migrado sin baudios usa el metodo viejo a proposito). Agregar y Editar eran 354 lineas calcadas -> un solo `_dialogo_impresora`. Las filas de la tabla ahora se identifican por INDICE y no comparando textos (Quitar borraba TODOS los perfiles que coincidieran en cola+empresa+impresora). 4.57(linux): INSTALACION a prueba de balas. (1) config.json y el log ya no matan el arranque: si la carpeta de la app no es escribible se cae a ~/.config/factupos-print (antes el FileHandler del log reventaba a nivel de modulo, ANTES de la ventana -> "instale y no abre / solo con sudo", sin proceso ni mensaje porque el .desktop va con Terminal=false). (2) --hidden por fin SE LEE: oculta solo desde el autostart; abierta del menu se VE (antes se ocultaba siempre y en GNOME sin AppIndicator quedaba inalcanzable). (3) el .deb trae /opt/factupos-print ya en 0777 y con icono de escritorio, asi no depende de que el postinst corra. 4.56(linux)/4.52(win): boton "Limpiar cola" en MainWindow — cancela los trabajos pegados en el spooler del equipo (win32print JOB_CONTROL_DELETE / CUPS `cancel -a`) Y borra del servidor los jobs 'queued' de esa cola (POST /job-delete con {empresa,queue}, rama NUEVA en server.js de la .17). Hay que vaciar las DOS: si solo se limpia el spooler, el server re-entrega los pendientes al reconectar (flushPendingJobs); si solo se limpia el server, lo ya spooleado igual sale por la impresora. Las impresoras por puerto virtual (/dev/usb*, COM*) no pasan por el spooler → solo se limpia la del server. 4.55(linux): PRUEBA de auto-update (sin cambios funcionales). 4.54(linux)/4.51(win): factura FIPVIVI005 — linea "Detalle:" (instrucciones de entrega) ahora 12pt y TODA en negrita (estilo DetalleGrande; antes N8=8pt con solo el rotulo en negrita). Pedido reporte #111 (Cpinto). 4.53(linux)/4.50(win): auto-update SOLO si el server reporta version MAYOR (antes era '!=', que hacia downgrade/loop si el manifest quedaba atras). Nuevo helper _version_gt compara por componentes numericos. 4.49: auto-update en LINUX — el .deb instala el .py crudo (no frozen) asi que el flujo Windows (.exe+updater.bat) no aplicaba; ahora en Linux se baja el .py de factupos.com/downloads, se valida version+integridad, se reemplaza en sitio (/opt es 777, sin sudo) y el proceso se re-lanza desacoplado. El server WS no cambia (anuncia latestVersion del manifest); en Linux se ignora el downloadUrl del .exe. AL PUBLICAR: subir el .py a downloads/ en la MISMA version del manifest. 4.48: factura FIPVIVI005 — la etiqueta ORIGINAL/COPIA la decide el SERVIDOR (PHP) y manda un trabajo por hoja con json 'copia_etiqueta' (vacio = sin etiqueta; respeta el parametro 394). La app ya no itera copias ni rotula: imprime lo que le llega. Compat con web vieja (json 'copias' -> itera/rotula). 4.47: formato factura FIPVIVI005 — numeracion "Pagina X de Y", Codigo antes de Cabys, letra mas grande en detalle, "Recibido Conforme"/legal/ORIGINAL no se parte entre hojas (KeepTogether). 4.46: instalador Windows (Inno Setup) — autostart oculto + auto-update sin UAC (icacls Modify); se quitaron los checkboxes Auto-ocultar/Iniciar con el sistema (los maneja el instalador); arranque oculto con flag --hidden. 4.45: paridad con Linux — boton Probar (ticket A/B + cajon + corte), tipo de letra Epson A/B por impresora, look navy + version grande, letra grande. Conserva fix hashlib + barcode128 GDI propios de Windows.
 def _version_gt(remote, local):
     """True solo si la version 'remote' (la que reporta el server) es ESTRICTAMENTE
     MAYOR que 'local' (la del cliente). Compara por componentes numericos
@@ -2756,7 +2764,9 @@ def _print_spooler_linux(printer_name, text, font_name="Monospace", font_size=10
 #   1. La del SPOOLER del equipo (CUPS en Linux / spooler de Windows): trabajos ya
 #      entregados a la impresora que quedaron pegados.
 #   2. La del SERVIDOR (SQLite print_jobs en la .17): trabajos 'queued' que todavía
-#      no se entregaron a esta terminal y que se re-enviarían al reconectar.
+#      no se entregaron a esta terminal y que se re-enviarían al reconectar. Se pide por la
+#      conexión ya abierta (PrintQueueClient.limpiar_servidor): el puerto HTTP del servidor no
+#      está publicado a internet, y desde la caja de un cliente nunca contestó (#2057, #4770).
 # Vaciar solo la (1) no sirve: el server vuelve a mandar los pendientes en el
 # próximo `register` (ver flushPendingJobs). Vaciar solo la (2) tampoco: lo que ya
 # está en el spooler local sigue saliendo por la impresora.
@@ -2811,47 +2821,86 @@ def purge_spooler_queue(printer_name):
         return False, 0, f"Error al cancelar: {e}"
 
 
-def _http_base_from_ws(ws_url):
-    """ws://host:9300 → http://host:9301. Toma SOLO el host del WS; el puerto es
-    siempre HTTP_API_PORT (el del WS se descarta)."""
+# ---------------------------------------------------------------------------
+# Memoria de trabajos (#4770)
+# ---------------------------------------------------------------------------
+IMPRESOS_FILE = os.path.join(DATA_DIR, 'impresos.json')
+RETENIDOS_FILE = os.path.join(DATA_DIR, 'retenidos.json')
+IMPRESOS_MAX = 1000
+# Un trabajo con más de esto (minutos) no sale solo al reconectar: el cajero decide.
+RETENER_MINUTOS = 10
+
+
+class ListaEnDisco:
+    """Diccionario ordenado {jobId: dato} guardado en un archivo. Si el disco falla, sigue en
+    memoria: la impresión nunca se detiene por esto."""
+    def __init__(self, archivo, tope=None):
+        self._archivo, self._tope = archivo, tope
+        self._lock = threading.RLock()
+        try:
+            with open(archivo, 'r', encoding='utf-8') as f:
+                self._datos = dict(json.load(f))
+        except Exception:
+            self._datos = {}
+
+    def _guardar(self):
+        try:
+            tmp = self._archivo + '.tmp'
+            with open(tmp, 'w', encoding='utf-8') as f:
+                json.dump(self._datos, f)
+            os.replace(tmp, self._archivo)
+        except Exception as e:
+            log.warning(f"No se pudo guardar {os.path.basename(self._archivo)}: {e}")
+
+    def __contains__(self, clave):
+        with self._lock:
+            return clave in self._datos
+
+    def poner(self, clave, dato):
+        with self._lock:
+            self._datos[clave] = dato
+            while self._tope and len(self._datos) > self._tope:
+                del self._datos[next(iter(self._datos))]
+            self._guardar()
+
+    def sacar(self, clave):
+        with self._lock:
+            dato = self._datos.pop(clave, None)
+            if dato is not None:
+                self._guardar()
+            return dato
+
+    def todos(self):
+        with self._lock:
+            return dict(self._datos)
+
+
+def resumen_trabajo(data_b64):
+    """Dos renglones del tiquete, para reconocerlo en la lista."""
     try:
-        sin_esquema = ws_url.split('://', 1)[-1]
-        host = sin_esquema.split('/', 1)[0].split(':', 1)[0]
-        return f"http://{host}:{HTTP_API_PORT}"
+        texto = base64.b64decode(data_b64).decode('latin-1', errors='replace')
     except Exception:
-        return None
+        return '(sin texto)'
+    if texto.startswith(('JSON:', 'COORD:', 'URL:')):
+        return 'Documento en hoja'
+    texto = re.sub('\x1b[@24]|\x1b[!3aMEGtdJ-].|\x1b[pc]...|\x1d[!BVhwHfa].', '', texto, flags=re.S)
+    lineas = [re.sub(r'\s+', ' ', re.sub(r'[^\x20-\x7e\xa0-\xff]', '', x)).strip() for x in texto.split('\n')]
+    utiles = [x for x in lineas if re.search(r'[A-Za-z]{3}', x) and not x.upper().startswith(('CED', 'TEL'))]
+    return ' · '.join(utiles[1:4] or utiles[:1]) or '(sin texto)'
 
 
-def purge_server_queue(ws_url, empresa, queue_code):
-    """Borrar del servidor los jobs 'queued' de UNA cola de esta empresa.
+# Únicas del programa, no del cliente: al guardar la configuración el cliente se crea de nuevo.
+IMPRESOS = ListaEnDisco(IMPRESOS_FILE, IMPRESOS_MAX)     # ya salieron: no se repiten
+RETENIDOS = ListaEnDisco(RETENIDOS_FILE)                 # viejos, esperan al cajero
 
-    Pega a `POST /job-delete` con {empresa, queue}. Devuelve (ok, borrados, msg).
-    """
-    base = _http_base_from_ws(ws_url)
-    if not base:
-        return False, 0, f"URL de servidor inválida: {ws_url}"
-    if not empresa:
-        return False, 0, "La impresora no tiene empresa asignada"
-
-    payload = json.dumps({'empresa': empresa, 'queue': queue_code}).encode('utf-8')
-    req = urllib.request.Request(
-        f"{base}/job-delete", data=payload, method='POST',
-        headers={'Content-Type': 'application/json'})
-    try:
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            data = json.loads(resp.read().decode('utf-8'))
-    except Exception as e:
-        return False, 0, f"No se pudo contactar al servidor: {e}"
-
-    if not data.get('ok'):
-        return False, 0, data.get('error', 'error desconocido')
-    borrados = int(data.get('deleted', 0))
-    return True, borrados, f"{borrados} job(s) borrado(s)"
 
 # ---------------------------------------------------------------------------
 # WebSocket Client
 # ---------------------------------------------------------------------------
 class PrintQueueClient:
+    antes_de_actualizar = None      # #4771 los pone MainWindow
+    actualizacion_fallida = None
+
     def __init__(self, config, on_log=None, on_status=None):
         self.config = config
         self.servers = config.get('servers', ['ws://127.0.0.1:9300'])
@@ -2882,6 +2931,14 @@ class PrintQueueClient:
         self.queue_map = {}
         for p in self.printers:
             self.queue_map[p['queueCode']] = p
+
+        # #4770: los trabajos de la nube se imprimen en su propio hilo. Antes se imprimía dentro
+        # del hilo de la conexión: con la impresora trabada no contestaba y el servidor la cortaba.
+        self._por_imprimir = queue_mod.Queue()
+        self._en_fila = set()
+        self._fila_lock = threading.Lock()
+        self._limpieza = None                # la respuesta que espera limpiar_servidor()
+        threading.Thread(target=self._imprimir_fila, daemon=True).start()
 
     def _log(self, msg, level='info'):
         ts = datetime.now().strftime('%H:%M:%S')
@@ -2960,18 +3017,105 @@ class PrintQueueClient:
             self._handle_print_job(ws, msg)
         elif action == 'ack_received':
             pass
+        elif self._limpieza and (action == 'purged' or 'purge' in str(msg.get('error', ''))):
+            self._limpieza['resp'] = msg
+            self._limpieza['listo'].set()
         elif msg.get('ok') is False:
             self._log(f"Error del servidor: {msg.get('error')}", 'error')
 
     def _handle_print_job(self, ws, msg):
         job_id = msg.get('jobId', '?')
         queue = msg.get('queue', '')
-        self._log(f"Job {job_id[:8]} recibido → cola {queue}")
-        ok, result_msg = self.imprimir_trabajo(job_id, queue, msg.get('data', ''))
-        if ok:
+        if job_id in IMPRESOS or job_id in RETENIDOS:
+            # El aviso anterior no llegó: se confirma sin volver a imprimir (#4770).
+            self._log(f"Job {job_id[:8]} repetido → no se vuelve a imprimir")
             self._send_ack(ws, job_id, 'ok')
-        else:
-            self._send_ack(ws, job_id, 'error', result_msg)
+            return
+        with self._fila_lock:
+            if job_id in self._en_fila:
+                return                       # ya está esperando turno; se confirma al salir
+            self._en_fila.add(job_id)
+        self._log(f"Job {job_id[:8]} recibido → cola {queue}")
+        # edadSeg = segundos desde que se pidió, calculados por el SERVIDOR (el reloj de la caja
+        # puede estar mal). Si no viene, el trabajo sale como siempre.
+        try:
+            edad = float(msg.get('edadSeg') or 0)
+        except (TypeError, ValueError):
+            edad = 0
+        if edad > RETENER_MINUTOS * 60:
+            RETENIDOS.poner(job_id, {
+                'queue': queue, 'data': msg.get('data', ''),
+                'empresa': msg.get('empresa', '') or '', 'pedido': time.time() - edad})
+            with self._fila_lock:
+                self._en_fila.discard(job_id)
+            self._log(f"Job {job_id[:8]} es de hace {int(edad // 60)} min → en espera, lo decide el cajero")
+            self._send_ack(ws, job_id, 'ok')
+            return
+        self._por_imprimir.put((job_id, queue, msg.get('data', ''), msg.get('empresa', '') or ''))
+
+    def limpiar_servidor(self, empresa, queue, espera=8):
+        """Borra del servidor lo que todavía no mandó a esta cola. El servidor solo acepta las colas que
+        este equipo registró. → (ok, mensaje)"""
+        if not empresa:
+            return False, "la impresora no tiene empresa asignada"
+        if not self.connected or not self.ws:
+            return False, "sin conexión; vuelva a intentarlo cuando diga Conectado"
+        self._limpieza = pedido = {'listo': threading.Event(), 'resp': {}}
+        try:
+            self.ws.send(json.dumps({'action': 'purge', 'queue': queue, 'empresa': empresa}))
+            if not pedido['listo'].wait(espera):
+                return False, "el servidor no contestó"
+        except Exception as e:
+            return False, str(e)
+        finally:
+            self._limpieza = None
+        resp = pedido['resp']
+        if not resp.get('ok'):
+            return False, resp.get('error', 'error desconocido')
+        return True, f"{int(resp.get('deleted', 0))} trabajo(s) borrado(s)"
+
+    def limpiar_locales(self, empresa, queue):
+        """Descarta lo de esta cola que ya llegó al programa y no salió: la fila y los viejos en espera."""
+        def es(q, e):
+            return q == queue and (not e or e.lower() == empresa.lower())
+        with self._por_imprimir.mutex:
+            fila = self._por_imprimir.queue
+            fuera = [t for t in fila if es(t[1], t[3])]
+            for t in fuera:
+                fila.remove(t)
+        for t in fuera:
+            with self._fila_lock:
+                self._en_fila.discard(t[0])
+            self._send_ack(self.ws, t[0], 'ok')
+        viejos = [j for j, d in RETENIDOS.todos().items() if es(d['queue'], d.get('empresa', ''))]
+        for j in viejos:
+            RETENIDOS.sacar(j)
+        return len(fuera) + len(viejos)
+
+    def _imprimir_fila(self):
+        while True:
+            job_id, queue, data, _ = self._por_imprimir.get()
+            try:
+                if job_id in IMPRESOS:           # llegó repetido justo mientras salía
+                    ok, result_msg = True, ''
+                else:
+                    ok, result_msg = self.imprimir_trabajo(job_id, queue, data)
+            except Exception as e:
+                ok, result_msg = False, str(e)
+                self._log(f"Job {job_id[:8]} → ERROR: {e}", 'error')
+            with self._fila_lock:
+                self._en_fila.discard(job_id)
+            # self.ws y no la conexión por la que llegó: pudo reconectarse mientras imprimía.
+            self._send_ack(self.ws, job_id, 'ok' if ok else 'error', None if ok else result_msg)
+
+    def imprimir_retenido(self, job_id):
+        """El cajero pidió imprimir uno viejo. Si falla, vuelve a la lista."""
+        d = RETENIDOS.sacar(job_id)
+        if not d:
+            return
+        ok, _ = self.imprimir_trabajo(job_id, d['queue'], d['data'], d.get('empresa', ''))
+        if not ok:
+            RETENIDOS.poner(job_id, d)
 
     def buscar_cola(self, queue, empresa=''):
         """Perfil de impresora de una cola. Con `empresa`, la de ESA empresa (el mismo
@@ -2987,7 +3131,10 @@ class PrintQueueClient:
         puerto local (sin internet). → (ok, mensaje). Un trabajo a la vez: la nube y el
         puerto local pueden coincidir y la impresora no se comparte a medias."""
         with IMPRESION_LOCK:
-            return self._imprimir_trabajo(job_id, queue, data_b64, empresa)
+            ok, mensaje = self._imprimir_trabajo(job_id, queue, data_b64, empresa)
+        if ok:
+            IMPRESOS.poner(job_id, int(time.time()))
+        return ok, mensaje
 
     def _imprimir_trabajo(self, job_id, queue, data_b64, empresa=''):
         short_id = job_id[:8]
@@ -3186,8 +3333,14 @@ class PrintQueueClient:
             bat_path = os.path.join(APP_DIR, 'updater.bat')
             bat_content = f'''@echo off
 timeout /t 3 /nobreak >nul
-del "{exe_name}"
-ren "{os.path.basename(new_exe)}" "{exe_name}"
+set n=0
+:borrar
+del "{exe_name}" 2>nul
+if not exist "{exe_name}" goto listo
+set /a n+=1
+if %n% lss 15 (ping -n 2 127.0.0.1 >nul & goto borrar)
+:listo
+if not exist "{exe_name}" ren "{os.path.basename(new_exe)}" "{exe_name}"
 start "" "{exe_name}"
 del "%~f0"
 '''
@@ -3195,6 +3348,10 @@ del "%~f0"
                 f.write(bat_content)
 
             self._log(f"Actualizando a v{new_version}... reiniciando.")
+
+            # El vigilante corre el mismo .exe: si sigue vivo, Windows no deja reemplazarlo (#4771).
+            if self.antes_de_actualizar:
+                self.antes_de_actualizar(new_version)
 
             # Lanzar updater.bat detached
             subprocess.Popen(
@@ -3209,6 +3366,8 @@ del "%~f0"
 
         except Exception as e:
             self._log(f"Auto-update error: {e}", 'error')
+            if self.actualizacion_fallida:
+                self.actualizacion_fallida()
 
     def _periodic_update_check_loop(self):
         """Linux: revisa la versión cada UPDATE_CHECK_INTERVAL seg (autónomo)."""
@@ -3814,8 +3973,6 @@ class PuertoLocal:
         self._config = config
         self._on_log = on_log
         self._servidor = None
-        self._hechos = deque(maxlen=500)         # jobId ya impresos
-        self._hechos_lock = threading.Lock()
         self._detenido = threading.Event()       # corta los /bascula/vivo abiertos al salir
 
     def _log(self, msg, level='info'):
@@ -3980,16 +4137,11 @@ class PuertoLocal:
             return {'ok': False, 'mensaje': 'La app todavía está arrancando'}, 503
         if not cliente.buscar_cola(queue, empresa):
             return {'ok': False, 'mensaje': f'La cola {queue} no está configurada en este equipo'}, 404
-        if job_id:
-            with self._hechos_lock:
-                if job_id in self._hechos:
-                    return {'ok': True, 'duplicado': True, 'mensaje': 'Ya se había impreso'}, 200
+        if job_id and job_id in IMPRESOS:
+            return {'ok': True, 'duplicado': True, 'mensaje': 'Ya se había impreso'}, 200
         id_log = job_id or f"local-{int(time.time() * 1000)}"
         cliente._log(f"Job {id_log[:12]} recibido por el PUERTO LOCAL → cola {queue}")
         ok, msg = cliente.imprimir_trabajo(id_log, queue, data, empresa)
-        if ok and job_id:
-            with self._hechos_lock:
-                self._hechos.append(job_id)
         return {'ok': bool(ok), 'mensaje': msg}, (200 if ok else 500)
 
     def detener(self):
@@ -4334,9 +4486,11 @@ class SetupWindow:
 # GUI - Pantalla Principal (Monitor)
 # ═══════════════════════════════════════════════════════════════════════════
 class MainWindow:
-    def __init__(self, config, arrancar_oculto=False):
+    def __init__(self, config, arrancar_oculto=False, copia=None):
         self.config = config
+        self.bitacora = self.vigilante = None
         self.arrancar_oculto = arrancar_oculto
+        self._preguntando = False
         self.root = tk.Tk()
         self.root.title(f"FactuPOS Print v{VERSION}")
         # 1160 de ancho = la suma de las columnas de la tabla (1080) + la barra
@@ -4364,6 +4518,8 @@ class MainWindow:
         self.root.geometry(f"+{x}+{y}")
 
         self._build_ui()
+        if vig:
+            self._encender_bitacora(copia)
 
         # System tray
         self.tray_icon = None
@@ -4376,6 +4532,7 @@ class MainWindow:
             on_log=self._append_log,
             on_status=self._update_status,
         )
+        self._enganchar_actualizacion()
 
         # Start connection
         self.conn_thread = threading.Thread(target=self.client.connect, daemon=True)
@@ -4445,6 +4602,11 @@ class MainWindow:
                                     font=("Segoe UI", 10, "bold"), fg=GRIS_HEAD, bg=NEGRO)
         self.lbl_version.pack(anchor='e')
         btn_config.pack(side='right', padx=6)
+        # #4771 Cerrar del todo. Gris y arriba, lejos del «Quitar» rojo de las impresoras.
+        if vig:
+            tk.Button(header, text="Cerrar la aplicación", font=("Segoe UI", 10), fg=GRIS_HEAD, bg=NEGRO_HOVER,
+                      activebackground=NEGRO_HOVER, activeforeground='white', bd=0, padx=10, pady=4,
+                      cursor='hand2', command=lambda: self._confirmar_y_cerrar('boton')).pack(side='right', padx=6)
         # #1995 Báscula / romana: configuración y peso en vivo.
         tk.Button(header, text="Báscula", font=("Segoe UI", 11, "bold"), fg='white', bg=NEGRO,
                   activebackground=NEGRO_HOVER, activeforeground='white',
@@ -4467,8 +4629,16 @@ class MainWindow:
                                    fg=MUTED, bg=STRIP)
         self.lbl_server.pack(side='left', padx=(10, 0))
 
+        # --- Impresiones viejas en espera (#4770): solo se ve si hay ---
+        self.barra_retenidos = tk.Frame(self.root, bg='#fef3c7')
+        self.lbl_retenidos = tk.Label(self.barra_retenidos, text="", font=("Segoe UI", 12, "bold"),
+                                      fg='#92400e', bg='#fef3c7')
+        self.lbl_retenidos.pack(side='left', padx=14, pady=8)
+        ttk.Button(self.barra_retenidos, text="Ver", style='Claro.TButton',
+                   command=self._open_retenidos).pack(side='right', padx=14, pady=6)
+
         # --- Contadores (tarjetas) ---
-        cont = tk.Frame(self.root, bg=BODY)
+        cont = self.fila_contadores = tk.Frame(self.root, bg=BODY)
         cont.pack(fill='x', padx=12, pady=(12, 0))
         self.lbl_ok = self._tarjeta_contador(cont, "Impresos", VERDE)
         self.lbl_err = self._tarjeta_contador(cont, "Errores", ROJO)
@@ -4537,7 +4707,7 @@ class MainWindow:
         self.btn_limpiar = ttk.Button(btn_prn, text="⟲ Limpiar cola", style='Claro.TButton',
                                       command=self._purge_printer)
         self.btn_limpiar.pack(side='left')
-        self.btn_quitar = ttk.Button(btn_prn, text="✕ Quitar", style='Peligro.TButton',
+        self.btn_quitar = ttk.Button(btn_prn, text="✕ Quitar impresora", style='Peligro.TButton',
                                      command=self._remove_printer)
         self.btn_quitar.pack(side='right')
 
@@ -4637,7 +4807,87 @@ class MainWindow:
             elif estado == 'error':
                 self.lbl_version.config(text="No se pudo revisar la versión", fg='#fca5a5')
         self.lbl_colas.config(text=str(len(self.config.get('printers', []))))
+        self._actualizar_retenidos()
         self.root.after(2000, self._update_counters)
+
+    def _actualizar_retenidos(self):
+        n = len(RETENIDOS.todos())
+        if n:
+            self.lbl_retenidos.config(
+                text=f"{n} {'impresión vieja' if n == 1 else 'impresiones viejas'} en espera: "
+                     f"se {'pidió' if n == 1 else 'pidieron'} con este programa cerrado")
+            if not self.barra_retenidos.winfo_ismapped():
+                self.barra_retenidos.pack(fill='x', before=self.fila_contadores)
+                # Oculta en la bandeja nadie se entera: se muestra, sin quitarle el foco a la caja.
+                self.root.deiconify()
+                self.root.lift()
+        else:
+            self.barra_retenidos.pack_forget()
+
+    def _open_retenidos(self):
+        """Lo que se pidió hace rato: se imprime o se descarta, no sale solo (#4770)."""
+        dlg = tk.Toplevel(self.root)
+        dlg.title("Impresiones en espera")
+        dlg.geometry(f"640x420+{self.root.winfo_x() + 80}+{self.root.winfo_y() + 80}")
+        dlg.transient(self.root)
+        dlg.configure(bg=BODY)
+        tk.Label(dlg, text="Marque las que necesita. Las que descarte no se imprimen.",
+                 font=("Segoe UI", 12), fg=NAVY, bg=BODY).pack(anchor='w', padx=14, pady=(12, 6))
+        pie = tk.Frame(dlg, bg=BODY)
+        pie.pack(side='bottom', fill='x', padx=14, pady=12)
+        marco = tk.Frame(dlg, bg=BODY)
+        marco.pack(fill='both', expand=True, padx=14)
+        lista = ttk.Treeview(marco, columns=('hora', 'cola', 'que'), show='headings', selectmode='extended')
+        for c, t, w in (('hora', 'Se pidió', 130), ('cola', 'Cola', 70), ('que', 'Documento', 380)):
+            lista.heading(c, text=t)
+            lista.column(c, width=w, stretch=(c == 'que'))
+        barra = ttk.Scrollbar(marco, orient='vertical', command=lista.yview)
+        lista.configure(yscrollcommand=barra.set)
+        barra.pack(side='right', fill='y')
+        lista.pack(side='left', fill='both', expand=True)
+
+        def cargar():
+            lista.delete(*lista.get_children())
+            for job_id, d in RETENIDOS.todos().items():
+                lista.insert('', 'end', iid=job_id, values=(
+                    datetime.fromtimestamp(d.get('pedido', 0)).strftime('%d/%m %H:%M'),
+                    d.get('queue', ''), resumen_trabajo(d.get('data', ''))))
+            if not lista.get_children():
+                self._actualizar_retenidos()
+                dlg.destroy()
+
+        def imprimir():
+            ids = lista.selection()
+            for b in botones:
+                b.state(['disabled'])
+
+            def _hilo():
+                for job_id in ids:
+                    self.client.imprimir_retenido(job_id)
+                self.root.after(0, _fin)
+            threading.Thread(target=_hilo, daemon=True).start()
+
+        def _fin():
+            if dlg.winfo_exists():
+                for b in botones:
+                    b.state(['!disabled'])
+                cargar()
+
+        def descartar():
+            ids = lista.selection()
+            if ids and messagebox.askyesno(
+                    "Descartar", f"¿Descartar {len(ids)} sin imprimir? No se pueden recuperar.", parent=dlg):
+                for job_id in ids:
+                    RETENIDOS.sacar(job_id)
+                cargar()
+
+        botones = [ttk.Button(pie, text="Imprimir", style='Primario.TButton', command=imprimir),
+                   ttk.Button(pie, text="Descartar", style='Peligro.TButton', command=descartar)]
+        botones[0].pack(side='left', padx=(0, 8))
+        botones[1].pack(side='left')
+        ttk.Button(pie, text="Marcar todas", style='Claro.TButton',
+                   command=lambda: lista.selection_set(lista.get_children())).pack(side='right')
+        cargar()
 
     def _reload_printer_table(self):
         """Recargar tabla de impresoras desde config."""
@@ -5161,8 +5411,8 @@ class MainWindow:
                 f"Se van a CANCELAR los trabajos pendientes de:\n\n"
                 f"Impresora: {printer_name}\n"
                 f"Cola: {queue_code}   Empresa: {empresa}\n\n"
-                "Se limpia la cola del equipo (spooler) y la del servidor.\n"
-                "Los documentos NO impresos se pierden.\n\n¿Continuar?"):
+                "Los documentos que todavía no salieron se pierden.\n"
+                "La impresora sigue en la lista.\n\n¿Continuar?"):
             return
 
         lineas = []
@@ -5178,8 +5428,13 @@ class MainWindow:
             self._append_log(f"{'' if ok else 'ERROR '}Limpiar cola "
                              f"[{printer_name}] spooler: {detalle}")
 
-        # 2. Cola del servidor (jobs 'queued' que se re-enviarían al reconectar)
-        ok, _n, detalle = purge_server_queue(self.client.current_server, empresa, queue_code)
+        # 2. Lo que ya llegó al programa y no salió
+        n = self.client.limpiar_locales(empresa, queue_code)
+        self._actualizar_retenidos()
+        lineas.append(f"En espera: {n} trabajo(s) descartado(s)")
+
+        # 3. Cola del servidor (jobs 'queued' que se re-enviarían al reconectar)
+        ok, detalle = self.client.limpiar_servidor(empresa, queue_code)
         lineas.append(f"Servidor: {detalle}" if ok else f"Servidor: FALLÓ — {detalle}")
         self._append_log(f"{'' if ok else 'ERROR '}Limpiar cola "
                          f"[{queue_code}/{empresa}] servidor: {detalle}")
@@ -5194,7 +5449,9 @@ class MainWindow:
         empresa = perfil.get('empresa', '')
         printer_name = perfil.get('windowsPrinter', perfil.get('printer', ''))
 
-        if not messagebox.askyesno("Confirmar", f"¿Quitar '{printer_name}' ({empresa}) de la lista?"):
+        if not messagebox.askyesno("Confirmar", f"¿Quitar la impresora '{printer_name}' ({empresa}) de la lista?\n\n"
+                                   "Este equipo deja de imprimir lo de esa cola.\n"
+                                   "Para borrar impresiones pendientes use Limpiar cola."):
             return
 
         # Se borra POR POSICION. El filtrado por campos de antes tenia un
@@ -5225,6 +5482,7 @@ class MainWindow:
             on_log=self._append_log,
             on_status=self._update_status,
         )
+        self._enganchar_actualizacion()
         self.conn_thread = threading.Thread(target=self.client.connect, daemon=True)
         self.conn_thread.start()
 
@@ -5482,9 +5740,8 @@ class MainWindow:
             self.root.withdraw()
             log.info("Ventana oculta en bandeja del sistema")
         else:
-            # Sin tray, preguntar si quiere salir
-            if messagebox.askyesno("Salir", "¿Cerrar FactuPOS Print Client?"):
-                self._quit_app()
+            # Sin bandeja no hay dónde esconderla: se pregunta si quiere salir
+            self._confirmar_y_cerrar('boton')
 
     def _show_from_tray(self, icon=None, item=None):
         """Restaurar ventana desde la bandeja."""
@@ -5499,7 +5756,67 @@ class MainWindow:
 
     def _quit_from_tray(self, icon=None, item=None):
         """Salir completamente desde la bandeja."""
-        self.root.after(0, self._quit_app)
+        self.root.after(0, lambda: self._confirmar_y_cerrar('icono'))
+
+    def _confirmar_y_cerrar(self, motivo):
+        """#4771 Único camino para cerrar a mano: el botón de la ventana y el «Salir» del icono."""
+        if self._preguntando:
+            return
+        self._preguntando = True
+        try:
+            self._do_show()     # escondida, la pregunta podría quedar detrás de otras ventanas
+            # Las que esperan turno no se pierden: sin confirmar, el servidor las vuelve a mandar al abrir (#4770).
+            n = len(self.client._en_fila)
+            espera = f"\n\nHay {n} {'impresión' if n == 1 else 'impresiones'} sin salir todavía." if n else ''
+            if not messagebox.askyesno("Cerrar la aplicación",
+                                       f"Si la cierra, no saldrán facturas ni tiquetes.{espera}\n\n¿Cerrar FactuPOS Print?",
+                                       icon='warning', default='no', parent=self.root):
+                return
+        finally:
+            self._preguntando = False
+        if self.bitacora:
+            self.bitacora.cerrar(motivo)
+            self.vigilante.apagar(0.1)
+            self.bitacora.enviar_corto()
+        self._quit_app()
+
+    # ── #4771 bitácora, vigilante y copia única (solo Windows) ──
+    def _encender_bitacora(self, copia):
+        def datos():
+            empresas = [p.get('empresa', '') for p in self.config.get('printers', []) if p.get('empresa')]
+            return {'equipo_id': id_del_equipo(), 'equipo': str(self.config.get('clientId') or socket.gethostname())[:120],
+                    'empresa': max(set(empresas), key=empresas.count) if empresas else ''}
+        self.bitacora = vig.Bitacora(DATA_DIR, VERSION, datos, AVISO_VERSION_CLAVE, log, vig.arranque_de_windows)
+        self.bitacora.abrir('reabierto' if '--reabierto' in sys.argv else
+                            'windows' if '--hidden' in sys.argv else 'manual')
+        self.bitacora.capturar_errores()
+        self.root.report_callback_exception = self.bitacora.error_de_ventana
+        vig.escuchar_apagado(lambda detalle: self.bitacora.cerrar('windows', detalle), log)
+        self.vigilante = vig.Vigilante(log)
+        self.vigilante.encender()
+        vig.asegurar_arranque(log)
+        vig.asegurar_acceso_directo(log)
+        if copia:
+            self._atender_copia(copia)
+
+    def _atender_copia(self, copia):
+        """Si la abren otra vez, esa segunda copia solo pide que se muestre esta."""
+        if copia.pidieron_mostrar():
+            self._do_show()
+        self.root.after(500, lambda: self._atender_copia(copia))
+
+    def _enganchar_actualizacion(self):
+        if not self.bitacora:
+            return
+
+        def antes(version):
+            self.bitacora.cerrar('actualizacion', f'De la {VERSION} a la {version}.')
+            self.vigilante.apagar()
+
+        def fallida():
+            self.bitacora.seguir()
+            self.vigilante.encender()
+        self.client.antes_de_actualizar, self.client.actualizacion_fallida = antes, fallida
 
     def _quit_app(self):
         """Cerrar todo: cliente WS, bandeja e interfaz."""
@@ -5529,13 +5846,24 @@ class MainWindow:
 # App Launch
 # ═══════════════════════════════════════════════════════════════════════════
 def launch_app():
+    copia = None
+    if vig:     # #4771 una sola copia: va antes de leer nada, la segunda no debe tocar la configuración
+        copia = vig.CopiaUnica()
+        entro = copia.entrar('--hidden' in sys.argv[1:])
+        if entro != 'ok':
+            if entro == 'otro_usuario':
+                r = tk.Tk()
+                r.withdraw()
+                messagebox.showinfo("FactuPOS Print", "FactuPOS Print ya está abierto en otro usuario de esta computadora.")
+                r.destroy()
+            return
     config = load_config()
     # Auto-asignar clientId si está vacío
     if not config.get('clientId'):
         config['clientId'] = socket.gethostname()
         save_config(config)
     # --hidden lo pasan el autostart de Linux y el Run de Windows; a mano nunca.
-    main = MainWindow(config, arrancar_oculto=('--hidden' in sys.argv[1:]))
+    main = MainWindow(config, arrancar_oculto=('--hidden' in sys.argv[1:]), copia=copia)
     main.run()
 
 
