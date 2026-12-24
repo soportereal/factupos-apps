@@ -119,7 +119,14 @@ ok('crea el acceso directo', esperar(lambda: len(accesos()) == 1, 20), accesos()
 if accesos():
     destino = win32com.client.Dispatch('WScript.Shell').CreateShortcut(accesos()[0]).TargetPath
     ok('y apunta al programa', destino.lower() == EXE.lower(), destino)
+    # #4830: con el programa abierto, si lo borran vuelve solo; si lo renombran, no pone otro
+    p0 = pid_vivo()
+    os.remove(accesos()[0])
+    ok('borrado: vuelve solo', esperar(lambda: len(accesos()) == 1, 45), accesos())
+    ok('sin reiniciar el programa', p0 and pid_vivo() == p0, (p0, pid_vivo()))
     os.rename(accesos()[0], os.path.join(esc[0], 'Impresora FactuPOS.lnk'))
+    time.sleep(40)
+    ok('renombrado con el programa abierto: no pone otro', len(accesos()) == 1, accesos())
 
 # 2. una sola copia
 p1 = pid_vivo()

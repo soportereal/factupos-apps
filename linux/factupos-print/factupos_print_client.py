@@ -195,7 +195,7 @@ except Exception as _e:
 
 # VERSION por plataforma (canales independientes): en Linux la app consulta su propio
 # archivo (print_client_version_linux.json en invefacon); en Windows lo anuncia el WS.
-VERSION = ("4.74" if IS_LINUX else "4.68")  # 4.68(win): #4771 boton "Cerrar la aplicacion" con confirmacion (el "Salir" del icono pasa por la misma), bitacora de aperturas y cierres con motivo y error (en la maquina y en el panel), vigilante que la reabre si se cae, una sola copia por equipo. Todo en print_vigilante.py. 4.74(linux)/4.67(win): #1995 BASCULA T-Scale (indicador BWS de demorest, COM3 Prolific 9600 8N1): la trama «ST,GS,    0.00KG» se lee con su propio formato: US = en movimiento (antes el generico la daba por ESTABLE), OL = sobrecarga (no valida), NT = neto, TR = tara (no valida), g -> kg. #3593 la COTIZACION en hoja carta (FIPVIVI005) no imprimia el "Detalle:" del documento (solo la factura lo hacia); ahora sale debajo del TOTAL. El texto del detalle se escapa (un & o < suelto reventaba el PDF entero) y respeta los enter. 4.73(linux)/4.66(win): #1995 BASCULA / ROMANA por puerto serie (Rice Lake 480 Legend Plus en modo stream, trama <STX><signo><peso7><L|K><G|N><estado>; parser generico de respaldo). Hilo propio que lee el COM sin parar y guarda la ultima lectura; se reintenta cada 5 s y NUNCA tumba la impresion. Lectura con mas de vigenciaMs (2000) no es valida. Modo SIMULADOR. Ultimas 50 tramas crudas. Boton "Bascula" en el encabezado: puerto/baudios/bits/paridad/parada/formato/vigencia, Guardar en caliente, Probar sin guardar, peso grande en vivo. Puerto local 9302: GET /bascula (una lectura) · GET /bascula/vivo (text/event-stream: al cambiar, max 5/s, latido 1 s) · GET /bascula/diag. Windows: pyserial en requirements-build. 4.72(linux)/4.65(win): #3226 sin conexion al servidor de impresion, la app consulta soportereal.com/api/ping.php (una vez por minuto como mucho) y la ventana dice "Sin internet en este equipo" o "Hay internet, pero no llega al servidor de impresion" en lugar de solo "Sin conexion". 4.71(linux)/4.64(win): #2886 AL ABRIR avisa su version a soportereal.com/api/apps/version.php (equipo_id = machine-id / MachineGuid, nombre = clientId, empresa con mas impresoras). Lo guarda dbcontrol.app_instalada por el API del .10 y se ve en el panel: Monitoreo > Control de versiones de apps (AD-VAP-001). Solo al abrir, en segundo plano; si falla no pasa nada. 4.70(linux)/4.63(win): #2886 encabezado NEGRO (el fondo del logo de FactuPOS IA) con texto blanco/gris claro y una linea verde agua (color del cubo) debajo. 4.69(linux)/4.62(win): #2886 ICONOS (y se quita el boton "Asistente IA" de la 4.68/4.61, que no era lo pedido). 4.68(linux)/4.61(win) = boton Asistente IA (publicada y reemplazada el mismo dia). La barra de tareas, la bandeja, el titulo, el .exe y el menu usan un icono de IMPRESORA (antes el cuadro verde con la F); arriba a la izquierda de la ventana va el logo de FactuPOS IA (el de la app web, pwa-icons). Las imagenes van EMBEBIDAS en el .py (LOGO_48_B64 / ICONO_32_B64 / ICONO_128_B64) porque el auto-update de Linux solo cambia el .py. 4.67(linux)/4.60(win): #2886 VENTANA PRINCIPAL REDISEÑADA (solo interfaz, la impresion no cambia). Bajo la version dice si esta AL DIA ("✓ Ultima version · hh:mm" / "Actualizando a vX" / "No se pudo revisar"), con el estado que el chequeo deja en PrintQueueClient.estado_version. Contadores en tarjetas (Impresos / Errores / Impresoras), tabla en tarjeta con filas alternas y mensaje cuando no hay impresoras, "+ Agregar impresora" en verde y "Quitar" en rojo aparte; Editar/Probar/Limpiar/Quitar grises hasta marcar una fila (doble clic = Editar). Registro abajo empacado ANTES que la tabla: en pantallas chicas se achica la tabla, no los botones. Centrado con el tamaño real (restaba 440 fijos y quedaba corrida). Sin emojis fuera del BMP (Tk viejo de Windows se cae). 4.66(linux)/4.59(win): #2768 DISEÑO del PDF de la empresa (Configuracion > Preferencias > Diseño de factura / de cotizacion). En el JSON del 005 el servidor manda ademas `pdf_b64` = el PDF ya armado con el diseño escogido (con ORIGINAL/COPIA adentro): la app lo imprime por el MISMO camino silencioso del 005 (SumatraPDF / lp), sacado a _imprimir_pdf_silencioso(). Si no viene o no es un PDF, sigue con el 005 de siempre. Una app vieja ignora el campo: nunca imprime basura. 4.65(linux)/4.58(win): #1995 GET /peso?url=http://<IP privada>/ruta en el puerto local 9302 = PUENTE para «Leer peso»: la pagina no puede leer una romana de la red (sin CORS, y no hay clave para ponerselo) y la app si. Solo http, solo IPv4 privada (ni internet ni 127.x), solo GET, sin redirecciones, 5 s, 64 KB, mismo control de origen que /print. /ping anuncia peso:true. 4.57(win): #1986 el auto-update bajaba SIEMPRE el .exe de 64 bits (un solo downloadUrl) y en una PC de 32 bits el programa quedaba reemplazado por uno que no arranca ("se actualiza y se cierra"). Ahora elige el .exe segun la arquitectura de WINDOWS y revisa el ejecutable descargado antes de reemplazarse. Linux sin cambios. 4.64(linux)/4.56(win): #1905 tambien en Windows: el formulario frena una ruta de Linux (/dev/...) en un puerto directo y deja LPTx/COMx en mayuscula sin ":"; el error de puerto inexistente (errno 2 o 22 en Windows) dice que hacer. Linux sin cambio de comportamiento. 4.63(linux): #1905 dispositivo directo escrito en MAYUSCULAS (/DEV/USB/LP0) no existe en Linux: por la nube salia igual porque tomaba otro perfil de la cola, por el puerto local sin internet fallaba. normalizar_dispositivo() usa la minuscula si la ruta tal cual no existe; el formulario la guarda en minuscula y avisa si el dispositivo no existe; el error ahora dice que hacer. Windows sin cambios (LPT/COM no distinguen mayusculas). 4.62(linux)/4.55(win): el puerto local 9302 no aceptaba paginas de invefacon.net (dominio de entrada por Kolbi, ver guardian_enlace.js): un cliente que entraba por ahi no podia imprimir sin internet. Se agrega a PUERTO_LOCAL_DOMINIOS; Android 3.9.6 usa la misma lista y el mismo puerto (dueño: «que los 3 escuchen el mismo puerto»). 4.61(linux)/4.54(win): PUERTO LOCAL 127.0.0.1:9302 (#1778, FactuSuper). Regla del dueño: la unica parte que necesita internet es mandar la venta a procesar; imprimir tiene que salir igual sin internet. La web arma el documento en el equipo y lo entrega a la app por 127.0.0.1:9302 (GET /ping, POST /print {queue, data base64|text, empresa?, jobId?}); sale por el MISMO imprimir_trabajo() que los trabajos de la nube (separado de _handle_print_job, que ahora solo hace el ACK), con la impresora, corte, cajon y letra de esa cola. Solo 127.0.0.1 (desde la red no se alcanza) y solo paginas de factupos.com/soportereal.com/invefacon.com/factupos.local (CORS + Private-Network); jobId repetido no reimprime; un trabajo a la vez (IMPRESION_LOCK) entre nube y puerto local. 9302 y no 8765: el 8765 es del Bridge. Si el puerto esta ocupado la app sigue por la nube. 4.60(linux)/4.53(win): #760 (Francisco Aguero, ferrebribri) IMPRESION QUE SE CORTA SOLA. Una matricial Epson tiene el buffer de entrada chico: si se le entrega un documento largo de un solo write, imprime hasta donde le alcanzo y el resto SE PIERDE. No da error — el trabajo sale como "impreso" y el papel termina a mitad. Se vio con una proforma de 19 lineas (~90 renglones): salieron TODAS las lineas y se corto justo antes de los totales. El envio en trozos con pausa ya existia pero SOLO para termicas (print_raw_thermal); las matriciales seguian yendo de un tiro. Ahora el troceo es UNO SOLO (_escribir_en_trozos) y lo usan print_raw (RAW de Windows) y print_raw_virtual_port (LPTx / /dev/usb/lpX), que es el camino sin spooler y por lo tanto el que de verdad pierde bytes. 🔑 El flush va DENTRO del bucle: sin el, Python junta los trozos en su propio buffer y la pausa no sirve de nada. Se puede afinar POR IMPRESORA con chunkSize/chunkDelay en el perfil, sin tocar el programa. Linux por CUPS (lp) no cambia: ahi el control de flujo lo hace el spooler. 4.59(linux): ventana mas ancha. La tabla de impresoras cortaba "Impresora" y "Modo/Opciones" — justo las dos que uno mira para saber por donde sale cada cola, y peor desde 4.58 que la columna de impresora lleva el transporte adelante ("Red · 192.168.1.50:9100"). Ancho 880->1160 y columnas con minwidth+stretch. El alto se limita al de la PANTALLA (min(800, alto-120)): en cajas de 1366x768 una ventana de 800 dejaba los botones fuera del monitor, sin forma de llegarles. Mismo cuidado en el formulario de impresora. 4.58(linux): PARIDAD DE TRANSPORTES CON ANDROID. Cada impresora ahora tiene `transport` y el formulario cambia los campos segun cual se elija, igual que el FactuPOS Print de Android. NUEVOS: **ip** (socket 9100, con tope duro de 20s en hilo aparte porque una impresora de red puede aceptar la conexion y colgarse -> congelaria toda la cola; boton "Probar conexion" antes de guardar), **serial** de verdad con pyserial fijando baudios 8N1 (antes se abria /dev/ttyUSB0 como archivo y se heredaba la velocidad del puerto = simbolos raros), **bluetooth** por RFCOMM con el socket NATIVO de Python (AF_BLUETOOTH, sin pybluez; envio en chunks de 256 como en Android). USB ya funcionaba via CUPS o /dev/usb/lp0. `despachar_raw()` es el UNICO punto de salida (equivale a PrinterManager.printBytes de Android) y "Probar" usa ese mismo camino. Migracion automatica: los perfiles de campo deducen su transport y **siguen imprimiendo igual** (un serial migrado sin baudios usa el metodo viejo a proposito). Agregar y Editar eran 354 lineas calcadas -> un solo `_dialogo_impresora`. Las filas de la tabla ahora se identifican por INDICE y no comparando textos (Quitar borraba TODOS los perfiles que coincidieran en cola+empresa+impresora). 4.57(linux): INSTALACION a prueba de balas. (1) config.json y el log ya no matan el arranque: si la carpeta de la app no es escribible se cae a ~/.config/factupos-print (antes el FileHandler del log reventaba a nivel de modulo, ANTES de la ventana -> "instale y no abre / solo con sudo", sin proceso ni mensaje porque el .desktop va con Terminal=false). (2) --hidden por fin SE LEE: oculta solo desde el autostart; abierta del menu se VE (antes se ocultaba siempre y en GNOME sin AppIndicator quedaba inalcanzable). (3) el .deb trae /opt/factupos-print ya en 0777 y con icono de escritorio, asi no depende de que el postinst corra. 4.56(linux)/4.52(win): boton "Limpiar cola" en MainWindow — cancela los trabajos pegados en el spooler del equipo (win32print JOB_CONTROL_DELETE / CUPS `cancel -a`) Y borra del servidor los jobs 'queued' de esa cola (POST /job-delete con {empresa,queue}, rama NUEVA en server.js de la .17). Hay que vaciar las DOS: si solo se limpia el spooler, el server re-entrega los pendientes al reconectar (flushPendingJobs); si solo se limpia el server, lo ya spooleado igual sale por la impresora. Las impresoras por puerto virtual (/dev/usb*, COM*) no pasan por el spooler → solo se limpia la del server. 4.55(linux): PRUEBA de auto-update (sin cambios funcionales). 4.54(linux)/4.51(win): factura FIPVIVI005 — linea "Detalle:" (instrucciones de entrega) ahora 12pt y TODA en negrita (estilo DetalleGrande; antes N8=8pt con solo el rotulo en negrita). Pedido reporte #111 (Cpinto). 4.53(linux)/4.50(win): auto-update SOLO si el server reporta version MAYOR (antes era '!=', que hacia downgrade/loop si el manifest quedaba atras). Nuevo helper _version_gt compara por componentes numericos. 4.49: auto-update en LINUX — el .deb instala el .py crudo (no frozen) asi que el flujo Windows (.exe+updater.bat) no aplicaba; ahora en Linux se baja el .py de factupos.com/downloads, se valida version+integridad, se reemplaza en sitio (/opt es 777, sin sudo) y el proceso se re-lanza desacoplado. El server WS no cambia (anuncia latestVersion del manifest); en Linux se ignora el downloadUrl del .exe. AL PUBLICAR: subir el .py a downloads/ en la MISMA version del manifest. 4.48: factura FIPVIVI005 — la etiqueta ORIGINAL/COPIA la decide el SERVIDOR (PHP) y manda un trabajo por hoja con json 'copia_etiqueta' (vacio = sin etiqueta; respeta el parametro 394). La app ya no itera copias ni rotula: imprime lo que le llega. Compat con web vieja (json 'copias' -> itera/rotula). 4.47: formato factura FIPVIVI005 — numeracion "Pagina X de Y", Codigo antes de Cabys, letra mas grande en detalle, "Recibido Conforme"/legal/ORIGINAL no se parte entre hojas (KeepTogether). 4.46: instalador Windows (Inno Setup) — autostart oculto + auto-update sin UAC (icacls Modify); se quitaron los checkboxes Auto-ocultar/Iniciar con el sistema (los maneja el instalador); arranque oculto con flag --hidden. 4.45: paridad con Linux — boton Probar (ticket A/B + cajon + corte), tipo de letra Epson A/B por impresora, look navy + version grande, letra grande. Conserva fix hashlib + barcode128 GDI propios de Windows.
+VERSION = ("4.75" if IS_LINUX else "4.69")  # 4.69(win): #4830 si borran el acceso directo del escritorio, vuelve solo con el programa abierto (cada 30 s). 4.75(linux): #4801 colores del menu de FactuPOS OS (claro u oscuro segun la barra); Windows igual. 4.68(win): #4771 boton "Cerrar la aplicacion" con confirmacion (el "Salir" del icono pasa por la misma), bitacora de aperturas y cierres con motivo y error (en la maquina y en el panel), vigilante que la reabre si se cae, una sola copia por equipo. Todo en print_vigilante.py. 4.74(linux)/4.67(win): #1995 BASCULA T-Scale (indicador BWS de demorest, COM3 Prolific 9600 8N1): la trama «ST,GS,    0.00KG» se lee con su propio formato: US = en movimiento (antes el generico la daba por ESTABLE), OL = sobrecarga (no valida), NT = neto, TR = tara (no valida), g -> kg. #3593 la COTIZACION en hoja carta (FIPVIVI005) no imprimia el "Detalle:" del documento (solo la factura lo hacia); ahora sale debajo del TOTAL. El texto del detalle se escapa (un & o < suelto reventaba el PDF entero) y respeta los enter. 4.73(linux)/4.66(win): #1995 BASCULA / ROMANA por puerto serie (Rice Lake 480 Legend Plus en modo stream, trama <STX><signo><peso7><L|K><G|N><estado>; parser generico de respaldo). Hilo propio que lee el COM sin parar y guarda la ultima lectura; se reintenta cada 5 s y NUNCA tumba la impresion. Lectura con mas de vigenciaMs (2000) no es valida. Modo SIMULADOR. Ultimas 50 tramas crudas. Boton "Bascula" en el encabezado: puerto/baudios/bits/paridad/parada/formato/vigencia, Guardar en caliente, Probar sin guardar, peso grande en vivo. Puerto local 9302: GET /bascula (una lectura) · GET /bascula/vivo (text/event-stream: al cambiar, max 5/s, latido 1 s) · GET /bascula/diag. Windows: pyserial en requirements-build. 4.72(linux)/4.65(win): #3226 sin conexion al servidor de impresion, la app consulta soportereal.com/api/ping.php (una vez por minuto como mucho) y la ventana dice "Sin internet en este equipo" o "Hay internet, pero no llega al servidor de impresion" en lugar de solo "Sin conexion". 4.71(linux)/4.64(win): #2886 AL ABRIR avisa su version a soportereal.com/api/apps/version.php (equipo_id = machine-id / MachineGuid, nombre = clientId, empresa con mas impresoras). Lo guarda dbcontrol.app_instalada por el API del .10 y se ve en el panel: Monitoreo > Control de versiones de apps (AD-VAP-001). Solo al abrir, en segundo plano; si falla no pasa nada. 4.70(linux)/4.63(win): #2886 encabezado NEGRO (el fondo del logo de FactuPOS IA) con texto blanco/gris claro y una linea verde agua (color del cubo) debajo. 4.69(linux)/4.62(win): #2886 ICONOS (y se quita el boton "Asistente IA" de la 4.68/4.61, que no era lo pedido). 4.68(linux)/4.61(win) = boton Asistente IA (publicada y reemplazada el mismo dia). La barra de tareas, la bandeja, el titulo, el .exe y el menu usan un icono de IMPRESORA (antes el cuadro verde con la F); arriba a la izquierda de la ventana va el logo de FactuPOS IA (el de la app web, pwa-icons). Las imagenes van EMBEBIDAS en el .py (LOGO_48_B64 / ICONO_32_B64 / ICONO_128_B64) porque el auto-update de Linux solo cambia el .py. 4.67(linux)/4.60(win): #2886 VENTANA PRINCIPAL REDISEÑADA (solo interfaz, la impresion no cambia). Bajo la version dice si esta AL DIA ("✓ Ultima version · hh:mm" / "Actualizando a vX" / "No se pudo revisar"), con el estado que el chequeo deja en PrintQueueClient.estado_version. Contadores en tarjetas (Impresos / Errores / Impresoras), tabla en tarjeta con filas alternas y mensaje cuando no hay impresoras, "+ Agregar impresora" en verde y "Quitar" en rojo aparte; Editar/Probar/Limpiar/Quitar grises hasta marcar una fila (doble clic = Editar). Registro abajo empacado ANTES que la tabla: en pantallas chicas se achica la tabla, no los botones. Centrado con el tamaño real (restaba 440 fijos y quedaba corrida). Sin emojis fuera del BMP (Tk viejo de Windows se cae). 4.66(linux)/4.59(win): #2768 DISEÑO del PDF de la empresa (Configuracion > Preferencias > Diseño de factura / de cotizacion). En el JSON del 005 el servidor manda ademas `pdf_b64` = el PDF ya armado con el diseño escogido (con ORIGINAL/COPIA adentro): la app lo imprime por el MISMO camino silencioso del 005 (SumatraPDF / lp), sacado a _imprimir_pdf_silencioso(). Si no viene o no es un PDF, sigue con el 005 de siempre. Una app vieja ignora el campo: nunca imprime basura. 4.65(linux)/4.58(win): #1995 GET /peso?url=http://<IP privada>/ruta en el puerto local 9302 = PUENTE para «Leer peso»: la pagina no puede leer una romana de la red (sin CORS, y no hay clave para ponerselo) y la app si. Solo http, solo IPv4 privada (ni internet ni 127.x), solo GET, sin redirecciones, 5 s, 64 KB, mismo control de origen que /print. /ping anuncia peso:true. 4.57(win): #1986 el auto-update bajaba SIEMPRE el .exe de 64 bits (un solo downloadUrl) y en una PC de 32 bits el programa quedaba reemplazado por uno que no arranca ("se actualiza y se cierra"). Ahora elige el .exe segun la arquitectura de WINDOWS y revisa el ejecutable descargado antes de reemplazarse. Linux sin cambios. 4.64(linux)/4.56(win): #1905 tambien en Windows: el formulario frena una ruta de Linux (/dev/...) en un puerto directo y deja LPTx/COMx en mayuscula sin ":"; el error de puerto inexistente (errno 2 o 22 en Windows) dice que hacer. Linux sin cambio de comportamiento. 4.63(linux): #1905 dispositivo directo escrito en MAYUSCULAS (/DEV/USB/LP0) no existe en Linux: por la nube salia igual porque tomaba otro perfil de la cola, por el puerto local sin internet fallaba. normalizar_dispositivo() usa la minuscula si la ruta tal cual no existe; el formulario la guarda en minuscula y avisa si el dispositivo no existe; el error ahora dice que hacer. Windows sin cambios (LPT/COM no distinguen mayusculas). 4.62(linux)/4.55(win): el puerto local 9302 no aceptaba paginas de invefacon.net (dominio de entrada por Kolbi, ver guardian_enlace.js): un cliente que entraba por ahi no podia imprimir sin internet. Se agrega a PUERTO_LOCAL_DOMINIOS; Android 3.9.6 usa la misma lista y el mismo puerto (dueño: «que los 3 escuchen el mismo puerto»). 4.61(linux)/4.54(win): PUERTO LOCAL 127.0.0.1:9302 (#1778, FactuSuper). Regla del dueño: la unica parte que necesita internet es mandar la venta a procesar; imprimir tiene que salir igual sin internet. La web arma el documento en el equipo y lo entrega a la app por 127.0.0.1:9302 (GET /ping, POST /print {queue, data base64|text, empresa?, jobId?}); sale por el MISMO imprimir_trabajo() que los trabajos de la nube (separado de _handle_print_job, que ahora solo hace el ACK), con la impresora, corte, cajon y letra de esa cola. Solo 127.0.0.1 (desde la red no se alcanza) y solo paginas de factupos.com/soportereal.com/invefacon.com/factupos.local (CORS + Private-Network); jobId repetido no reimprime; un trabajo a la vez (IMPRESION_LOCK) entre nube y puerto local. 9302 y no 8765: el 8765 es del Bridge. Si el puerto esta ocupado la app sigue por la nube. 4.60(linux)/4.53(win): #760 (Francisco Aguero, ferrebribri) IMPRESION QUE SE CORTA SOLA. Una matricial Epson tiene el buffer de entrada chico: si se le entrega un documento largo de un solo write, imprime hasta donde le alcanzo y el resto SE PIERDE. No da error — el trabajo sale como "impreso" y el papel termina a mitad. Se vio con una proforma de 19 lineas (~90 renglones): salieron TODAS las lineas y se corto justo antes de los totales. El envio en trozos con pausa ya existia pero SOLO para termicas (print_raw_thermal); las matriciales seguian yendo de un tiro. Ahora el troceo es UNO SOLO (_escribir_en_trozos) y lo usan print_raw (RAW de Windows) y print_raw_virtual_port (LPTx / /dev/usb/lpX), que es el camino sin spooler y por lo tanto el que de verdad pierde bytes. 🔑 El flush va DENTRO del bucle: sin el, Python junta los trozos en su propio buffer y la pausa no sirve de nada. Se puede afinar POR IMPRESORA con chunkSize/chunkDelay en el perfil, sin tocar el programa. Linux por CUPS (lp) no cambia: ahi el control de flujo lo hace el spooler. 4.59(linux): ventana mas ancha. La tabla de impresoras cortaba "Impresora" y "Modo/Opciones" — justo las dos que uno mira para saber por donde sale cada cola, y peor desde 4.58 que la columna de impresora lleva el transporte adelante ("Red · 192.168.1.50:9100"). Ancho 880->1160 y columnas con minwidth+stretch. El alto se limita al de la PANTALLA (min(800, alto-120)): en cajas de 1366x768 una ventana de 800 dejaba los botones fuera del monitor, sin forma de llegarles. Mismo cuidado en el formulario de impresora. 4.58(linux): PARIDAD DE TRANSPORTES CON ANDROID. Cada impresora ahora tiene `transport` y el formulario cambia los campos segun cual se elija, igual que el FactuPOS Print de Android. NUEVOS: **ip** (socket 9100, con tope duro de 20s en hilo aparte porque una impresora de red puede aceptar la conexion y colgarse -> congelaria toda la cola; boton "Probar conexion" antes de guardar), **serial** de verdad con pyserial fijando baudios 8N1 (antes se abria /dev/ttyUSB0 como archivo y se heredaba la velocidad del puerto = simbolos raros), **bluetooth** por RFCOMM con el socket NATIVO de Python (AF_BLUETOOTH, sin pybluez; envio en chunks de 256 como en Android). USB ya funcionaba via CUPS o /dev/usb/lp0. `despachar_raw()` es el UNICO punto de salida (equivale a PrinterManager.printBytes de Android) y "Probar" usa ese mismo camino. Migracion automatica: los perfiles de campo deducen su transport y **siguen imprimiendo igual** (un serial migrado sin baudios usa el metodo viejo a proposito). Agregar y Editar eran 354 lineas calcadas -> un solo `_dialogo_impresora`. Las filas de la tabla ahora se identifican por INDICE y no comparando textos (Quitar borraba TODOS los perfiles que coincidieran en cola+empresa+impresora). 4.57(linux): INSTALACION a prueba de balas. (1) config.json y el log ya no matan el arranque: si la carpeta de la app no es escribible se cae a ~/.config/factupos-print (antes el FileHandler del log reventaba a nivel de modulo, ANTES de la ventana -> "instale y no abre / solo con sudo", sin proceso ni mensaje porque el .desktop va con Terminal=false). (2) --hidden por fin SE LEE: oculta solo desde el autostart; abierta del menu se VE (antes se ocultaba siempre y en GNOME sin AppIndicator quedaba inalcanzable). (3) el .deb trae /opt/factupos-print ya en 0777 y con icono de escritorio, asi no depende de que el postinst corra. 4.56(linux)/4.52(win): boton "Limpiar cola" en MainWindow — cancela los trabajos pegados en el spooler del equipo (win32print JOB_CONTROL_DELETE / CUPS `cancel -a`) Y borra del servidor los jobs 'queued' de esa cola (POST /job-delete con {empresa,queue}, rama NUEVA en server.js de la .17). Hay que vaciar las DOS: si solo se limpia el spooler, el server re-entrega los pendientes al reconectar (flushPendingJobs); si solo se limpia el server, lo ya spooleado igual sale por la impresora. Las impresoras por puerto virtual (/dev/usb*, COM*) no pasan por el spooler → solo se limpia la del server. 4.55(linux): PRUEBA de auto-update (sin cambios funcionales). 4.54(linux)/4.51(win): factura FIPVIVI005 — linea "Detalle:" (instrucciones de entrega) ahora 12pt y TODA en negrita (estilo DetalleGrande; antes N8=8pt con solo el rotulo en negrita). Pedido reporte #111 (Cpinto). 4.53(linux)/4.50(win): auto-update SOLO si el server reporta version MAYOR (antes era '!=', que hacia downgrade/loop si el manifest quedaba atras). Nuevo helper _version_gt compara por componentes numericos. 4.49: auto-update en LINUX — el .deb instala el .py crudo (no frozen) asi que el flujo Windows (.exe+updater.bat) no aplicaba; ahora en Linux se baja el .py de factupos.com/downloads, se valida version+integridad, se reemplaza en sitio (/opt es 777, sin sudo) y el proceso se re-lanza desacoplado. El server WS no cambia (anuncia latestVersion del manifest); en Linux se ignora el downloadUrl del .exe. AL PUBLICAR: subir el .py a downloads/ en la MISMA version del manifest. 4.48: factura FIPVIVI005 — la etiqueta ORIGINAL/COPIA la decide el SERVIDOR (PHP) y manda un trabajo por hoja con json 'copia_etiqueta' (vacio = sin etiqueta; respeta el parametro 394). La app ya no itera copias ni rotula: imprime lo que le llega. Compat con web vieja (json 'copias' -> itera/rotula). 4.47: formato factura FIPVIVI005 — numeracion "Pagina X de Y", Codigo antes de Cabys, letra mas grande en detalle, "Recibido Conforme"/legal/ORIGINAL no se parte entre hojas (KeepTogether). 4.46: instalador Windows (Inno Setup) — autostart oculto + auto-update sin UAC (icacls Modify); se quitaron los checkboxes Auto-ocultar/Iniciar con el sistema (los maneja el instalador); arranque oculto con flag --hidden. 4.45: paridad con Linux — boton Probar (ticket A/B + cajon + corte), tipo de letra Epson A/B por impresora, look navy + version grande, letra grande. Conserva fix hashlib + barcode128 GDI propios de Windows.
 def _version_gt(remote, local):
     """True solo si la version 'remote' (la que reporta el server) es ESTRICTAMENTE
     MAYOR que 'local' (la del cliente). Compara por componentes numericos
@@ -377,6 +377,52 @@ NEGRO       = '#0b0f17'   # encabezado: el fondo del logo de FactuPOS IA (#2886)
 NEGRO_HOVER = '#1c2431'
 GRIS_HEAD   = '#b8c4d4'   # texto secundario sobre el negro (contraste 10:1)
 VERDE_LOGO  = '#14b8a6'   # verde agua del cubo del logo
+CAMPO       = 'white'     # fondo de campos, tablas y botones claros
+BTN, BTN_ENC, BTN_TXT, BTN_BORDE = NAVY, NAVY_DARK, 'white', NAVY              # botón sin estilo
+PRI, PRI_ENC = VERDE, '#15803d'                                               # botón principal
+PEL_BORDE, PEL_ENC = '#f3b4b4', '#fdecec'                                     # botón de quitar
+APAG_BG, APAG_TXT, APAG_BORDE = '#f3f6fa', '#a7b6c8', '#dde5ef'               # botón apagado
+CLARO_ENC, FILA_PAR, ELEGIDA = '#e8f0fb', '#f5f8fc', '#2f6fb3'
+TAB_BG, TAB_ENC, TAB_TXT = NAVY, NAVY_DARK, 'white'                           # títulos de tabla
+CAB_BG, CAB_TXT, CAB_SUAVE = NAVY, 'white', HEADTXT                           # encabezado de ventanas
+HEAD_TXT, HEAD_LINEA = 'white', VERDE_LOGO                                    # encabezado principal
+HEAD_OK, HEAD_AVISO, HEAD_MAL = '#86efac', '#fde68a', '#fca5a5'
+REG_BG, REG_TXT, REG_OK, REG_MAL = '#0f1d33', '#d6e2f0', '#86efac', '#fca5a5'  # registro
+AVISO_BG, AVISO_TXT = '#fef3c7', '#92400e'
+NOTA, OK_TXT, MAL_TXT, AMBAR = 'gray', 'green', 'red', '#b45309'
+EST_GUARDAR = 'TButton'
+
+
+def _tema_oscuro_barra():
+    """El tema que este usuario eligió en la barra de FactuPOS OS (claro por defecto)."""
+    try:
+        with open(os.path.expanduser('~/.config/factupos-panel/estado.json'), encoding='utf-8') as f:
+            return json.load(f).get('tema') == 'oscuro'
+    except Exception:
+        return False
+
+
+if IS_LINUX:   # #4801: los colores de PALETA en apps/linux/_comun/estilo.py (claro, oscuro)
+    _osc = _tema_oscuro_barra()
+    NAVY = HEAD_TXT = CAB_TXT = TAB_TXT = ('#1e3a8a', '#bfdbfe')[_osc]             # titulo
+    BODY = ('#f5f9fd', '#1b2433')[_osc]                                            # fondo
+    CARD = BTN = ('#ffffff', '#131b29')[_osc]                                      # tarjeta
+    CAMPO = REG_BG = ('#ffffff', '#0f172a')[_osc]                                  # campo
+    STRIP = NEGRO = CAB_BG = TAB_BG = APAG_BG = ('#e6f0fa', '#131b29')[_osc]       # franja
+    BORDE = HEAD_LINEA = BTN_BORDE = APAG_BORDE = ('#bcd3ea', '#35435a')[_osc]     # borde
+    NEGRO_HOVER = CLARO_ENC = BTN_ENC = TAB_ENC = ('#dcecfa', '#2a384f')[_osc]     # hover
+    TEXT = REG_TXT = ('#13294b', '#e2e8f0')[_osc]                                  # texto
+    MUTED = NOTA = GRIS_HEAD = CAB_SUAVE = ('#3b5b8a', '#9fb0c6')[_osc]            # suave
+    APAG_TXT = ('#7f91ab', '#6b7a90')[_osc]                                        # apagado
+    BTN_TXT = ('#1d4ed8', '#7db4ff')[_osc]                                         # acento
+    PRI, PRI_ENC = '#1d4ed8', ('#1e40af', '#2563eb')[_osc]                         # lleno
+    ELEGIDA, FILA_PAR = '#1d4ed8', (BODY, '#131b29')[_osc]
+    VERDE = OK_TXT = REG_OK = HEAD_OK = ('#15803d', '#4ade80')[_osc]
+    ROJO = MAL_TXT = REG_MAL = HEAD_MAL = PEL_BORDE = ('#c81e1e', '#fb7185')[_osc]
+    AMBAR = HEAD_AVISO = ('#b45309', '#fbbf24')[_osc]
+    PEL_ENC = ('#f8dfdf', '#33232f')[_osc]
+    EST_GUARDAR = 'Primario.TButton'
+    AVISO_BG, AVISO_TXT = (('#fef3c7', '#92400e'), ('#3a2f14', '#fde68a'))[_osc]
 BASE_FONT_SIZE = 13     # letra grande, legible para adulto mayor
 
 # Imágenes embebidas (#2886). Van en el código y no en archivos aparte: el
@@ -478,64 +524,91 @@ def apply_navy_theme(widget):
     style.configure('.', background=BODY, foreground=TEXT, font=FB)
     style.configure('TFrame', background=BODY)
     style.configure('TLabel', background=BODY, foreground=TEXT, font=FB)
-    style.configure('TLabelframe', background=BODY, bordercolor='#c9d8ea')
+    style.configure('TLabelframe', background=BODY, bordercolor=BORDE)
     style.configure('TLabelframe.Label', background=BODY, foreground=NAVY, font=FBB)
-    style.configure('TButton', background=NAVY, foreground='white', bordercolor=NAVY,
-                    focuscolor=NAVY, padding=(14, 9), font=FBB)
+    style.configure('TButton', background=BTN, foreground=BTN_TXT, bordercolor=BTN_BORDE,
+                    focuscolor=BTN, padding=(14, 9), font=FBB)
     style.map('TButton',
-              background=[('active', NAVY_DARK), ('disabled', '#9fb3cc')],
-              foreground=[('disabled', '#e5e7eb')])
-    style.configure('Accent.TButton', background=NAVY, foreground='white',
+              background=[('disabled', APAG_BG if IS_LINUX else '#9fb3cc'), ('active', BTN_ENC)],
+              foreground=[('disabled', APAG_TXT if IS_LINUX else '#e5e7eb')])
+    style.configure('Accent.TButton', background=PRI if IS_LINUX else NAVY, foreground='white',
                     padding=(16, 10), font=('Segoe UI', BASE_FONT_SIZE + 1, 'bold'))
-    style.map('Accent.TButton', background=[('active', NAVY_DARK)])
+    style.map('Accent.TButton', background=[('active', PRI_ENC if IS_LINUX else NAVY_DARK)])
     # Ventana principal (#2886): un botón fuerte por zona y los demás claros,
     # para que se vea de un vistazo cuál es la acción principal y cuál borra.
-    style.configure('Primario.TButton', background=VERDE, foreground='white',
-                    bordercolor=VERDE, focuscolor=VERDE, padding=(16, 9), font=FBB)
-    style.map('Primario.TButton', background=[('active', '#15803d')])
-    style.configure('Claro.TButton', background='white', foreground=NAVY,
-                    bordercolor=BORDE, focuscolor='white', padding=(14, 9), font=FBB)
+    style.configure('Primario.TButton', background=PRI, foreground='white',
+                    bordercolor=PRI, focuscolor=PRI, padding=(16, 9), font=FBB)
+    style.map('Primario.TButton', background=[('active', PRI_ENC)])
+    style.configure('Claro.TButton', background=BTN if IS_LINUX else CAMPO, foreground=BTN_TXT if IS_LINUX else NAVY,
+                    bordercolor=BORDE, focuscolor=CAMPO, padding=(14, 9), font=FBB)
     style.map('Claro.TButton',
-              background=[('disabled', '#f3f6fa'), ('active', '#e8f0fb')],
-              foreground=[('disabled', '#a7b6c8')],
-              bordercolor=[('disabled', '#dde5ef')])
-    style.configure('Peligro.TButton', background='white', foreground=ROJO,
-                    bordercolor='#f3b4b4', focuscolor='white', padding=(14, 9), font=FBB)
+              background=[('disabled', APAG_BG), ('active', CLARO_ENC)],
+              foreground=[('disabled', APAG_TXT)],
+              bordercolor=[('disabled', APAG_BORDE)])
+    style.configure('Peligro.TButton', background=BTN if IS_LINUX else CAMPO, foreground=ROJO,
+                    bordercolor=PEL_BORDE, focuscolor=CAMPO, padding=(14, 9), font=FBB)
     style.map('Peligro.TButton',
-              background=[('disabled', '#f3f6fa'), ('active', '#fdecec')],
-              foreground=[('disabled', '#a7b6c8')],
-              bordercolor=[('disabled', '#dde5ef')])
+              background=[('disabled', APAG_BG), ('active', PEL_ENC)],
+              foreground=[('disabled', APAG_TXT)],
+              bordercolor=[('disabled', APAG_BORDE)])
     style.configure('Tarjeta.TFrame', background=CARD)
     style.configure('TCheckbutton', background=BODY, foreground=TEXT, font=FB)
     style.map('TCheckbutton', background=[('active', BODY)])
     style.configure('TRadiobutton', background=BODY, foreground=TEXT, font=FB)
     style.map('TRadiobutton', background=[('active', BODY)])
-    style.configure('TEntry', fieldbackground='white', bordercolor='#c9d8ea', font=FB)
-    style.configure('TCombobox', fieldbackground='white', background='white',
-                    bordercolor='#c9d8ea', font=FB)
-    style.configure('Treeview', background='white', fieldbackground='white',
+    style.configure('TEntry', fieldbackground=CAMPO, bordercolor=BORDE, font=FB)
+    style.configure('TCombobox', fieldbackground=CAMPO, background=CAMPO,
+                    bordercolor=BORDE, font=FB)
+    style.configure('Treeview', background=CAMPO, fieldbackground=CAMPO,
                     foreground=TEXT, rowheight=BASE_FONT_SIZE * 2 + 10, font=FB)
-    style.configure('Treeview.Heading', background=NAVY, foreground='white', font=FBB)
-    style.map('Treeview.Heading', background=[('active', NAVY_DARK)])
-    style.map('Treeview', background=[('selected', '#2f6fb3')],
+    style.configure('Treeview.Heading', background=TAB_BG, foreground=TAB_TXT, font=FBB)
+    style.map('Treeview.Heading', background=[('active', TAB_ENC)])
+    style.map('Treeview', background=[('selected', ELEGIDA)],
               foreground=[('selected', 'white')])
+    if IS_LINUX:
+        # 'clam' dibuja un relieve gris claro en cada borde: se pone del color del borde.
+        for w in ('TButton', 'Accent.TButton', 'Primario.TButton', 'Claro.TButton', 'Peligro.TButton',
+                  'TEntry', 'TCombobox', 'TLabelframe', 'Treeview', 'Treeview.Heading', 'TScrollbar'):
+            fondo = style.lookup(w, 'background') or BODY
+            style.configure(w, lightcolor=fondo, darkcolor=fondo)
+            style.map(w, lightcolor=[], darkcolor=[])
+        for w in ('Treeview', 'Treeview.Heading'):
+            style.configure(w, bordercolor=BORDE)
+        style.configure('TEntry', insertcolor=TEXT)
+        style.configure('TCombobox', arrowcolor=NAVY, insertcolor=TEXT)
+        for op, c in (('background', BORDE), ('troughColor', BODY), ('activeBackground', MUTED),
+                      ('highlightBackground', BODY), ('borderWidth', 0), ('elementBorderWidth', 1)):
+            widget.option_add('*Scrollbar.' + op, c)
+        widget.option_add('*Button.highlightBackground', BORDE)
+        widget.option_add('*Text.highlightBackground', BORDE)
+        # Combos de solo lectura, casillas y barras: 'clam' les pone su gris si no se le dice.
+        style.map('TCombobox', fieldbackground=[('readonly', CAMPO)], foreground=[('readonly', TEXT)])
+        for w in ('TCheckbutton', 'TRadiobutton'):
+            style.configure(w, indicatorbackground=CAMPO, indicatorforeground='white',
+                            upperbordercolor=MUTED, lowerbordercolor=MUTED)
+            style.map(w, background=[('active', BODY)], indicatorbackground=[('selected', PRI)])
+        style.configure('TScrollbar', background=BORDE, troughcolor=BODY, bordercolor=BODY, arrowcolor=NAVY)
+        style.map('TScrollbar', background=[('disabled', BODY), ('active', MUTED)])
+        for op, c in (('background', CAMPO), ('foreground', TEXT),
+                      ('selectBackground', PRI), ('selectForeground', 'white')):
+            widget.option_add('*TCombobox*Listbox.' + op, c)
 
 def navy_header(parent, subtitle='', version=''):
     """Crea un encabezado navy con título + versión en grande. Devuelve el frame."""
     import tkinter as tk
-    h = tk.Frame(parent, bg=NAVY, height=60)
+    h = tk.Frame(parent, bg=CAB_BG, height=60)
     h.pack(fill='x')
     h.pack_propagate(False)
-    left = tk.Frame(h, bg=NAVY)
+    left = tk.Frame(h, bg=CAB_BG)
     left.pack(side='left', padx=14)
     tk.Label(left, text="FactuPOS Print", font=("Segoe UI", 14, "bold"),
-             fg='white', bg=NAVY).pack(anchor='w', pady=(8, 0))
+             fg=CAB_TXT, bg=CAB_BG).pack(anchor='w', pady=(8, 0))
     if subtitle:
         tk.Label(left, text=subtitle, font=("Segoe UI", 9),
-                 fg=HEADTXT, bg=NAVY).pack(anchor='w')
+                 fg=CAB_SUAVE, bg=CAB_BG).pack(anchor='w')
     if version:
         tk.Label(h, text="v" + version, font=("Segoe UI", 22, "bold"),
-                 fg=HEADTXT, bg=NAVY).pack(side='right', padx=16)
+                 fg=CAB_SUAVE, bg=CAB_BG).pack(side='right', padx=16)
     return h
 
 def build_test_ticket(printer_name='', cols=32, font='A'):
@@ -678,7 +751,7 @@ def ask_paper_width(parent, default_cols=48, default_font='A'):
             dlg.destroy()
     btns = ttk.Frame(dlg, padding=12)
     btns.pack(fill='x')
-    ttk.Button(btns, text="Imprimir prueba", command=aceptar).pack(side='right', padx=(5, 0))
+    ttk.Button(btns, text="Imprimir prueba", style=EST_GUARDAR, command=aceptar).pack(side='right', padx=(5, 0))
     ttk.Button(btns, text="Cancelar", command=dlg.destroy).pack(side='right')
     cmb.bind('<Return>', aceptar)
 
@@ -4181,13 +4254,13 @@ class SetupWindow:
         apply_navy_theme(self.win)
 
         # --- Header navy con versión grande ---
-        header = tk.Frame(self.win, bg=NAVY, height=60)
+        header = tk.Frame(self.win, bg=CAB_BG, height=60)
         header.pack(fill='x')
         header.pack_propagate(False)
         tk.Label(header, text="FactuPOS Print", font=("Segoe UI", 15, "bold"),
-                 fg='white', bg=NAVY).pack(side='left', padx=14)
+                 fg=CAB_TXT, bg=CAB_BG).pack(side='left', padx=14)
         tk.Label(header, text=f"v{VERSION}", font=("Segoe UI", 22, "bold"),
-                 fg=HEADTXT, bg=NAVY).pack(side='right', padx=16)
+                 fg=CAB_SUAVE, bg=CAB_BG).pack(side='right', padx=16)
 
         main = ttk.Frame(self.win, padding=15)
         main.pack(fill='both', expand=True)
@@ -4283,7 +4356,7 @@ class SetupWindow:
         self.chk_drawer_var = tk.BooleanVar(value=False)
         ttk.Checkbutton(edit_frame, text="Cajón", variable=self.chk_drawer_var).pack(side='left', padx=(0, 8))
 
-        ttk.Button(edit_frame, text="Aplicar", command=self._apply_edit).pack(side='left')
+        ttk.Button(edit_frame, text="Aplicar", style=EST_GUARDAR, command=self._apply_edit).pack(side='left')
 
         # Cargar impresoras
         self._refresh_printers()
@@ -4586,18 +4659,18 @@ class MainWindow:
         izq = tk.Frame(header, bg=NEGRO)
         izq.pack(side='left', padx=(10, 6))
         tk.Label(izq, text="FactuPOS Print", font=("Segoe UI", 16, "bold"),
-                 fg='white', bg=NEGRO).pack(anchor='w', pady=(10, 0))
+                 fg=HEAD_TXT, bg=NEGRO).pack(anchor='w', pady=(10, 0))
         tk.Label(izq, text=f"Equipo: {self.config.get('clientId', '?')}",
                  font=("Segoe UI", 10), fg=GRIS_HEAD, bg=NEGRO).pack(anchor='w')
 
-        btn_config = tk.Button(header, text="⚙", font=("Segoe UI", 16), fg='white', bg=NEGRO,
-                               activebackground=NEGRO_HOVER, activeforeground='white',
+        btn_config = tk.Button(header, text="⚙", font=("Segoe UI", 16), fg=HEAD_TXT, bg=NEGRO,
+                               activebackground=NEGRO_HOVER, activeforeground=HEAD_TXT,
                                bd=0, cursor='hand2', command=self._open_config)
 
         ver = tk.Frame(header, bg=NEGRO)
         ver.pack(side='right', padx=(6, 18))
         tk.Label(ver, text=f"v{VERSION}", font=("Segoe UI", 22, "bold"),
-                 fg='white', bg=NEGRO).pack(anchor='e', pady=(6, 0))
+                 fg=HEAD_TXT, bg=NEGRO).pack(anchor='e', pady=(6, 0))
         self.lbl_version = tk.Label(ver, text="Revisando versión…",
                                     font=("Segoe UI", 10, "bold"), fg=GRIS_HEAD, bg=NEGRO)
         self.lbl_version.pack(anchor='e')
@@ -4605,15 +4678,15 @@ class MainWindow:
         # #4771 Cerrar del todo. Gris y arriba, lejos del «Quitar» rojo de las impresoras.
         if vig:
             tk.Button(header, text="Cerrar la aplicación", font=("Segoe UI", 10), fg=GRIS_HEAD, bg=NEGRO_HOVER,
-                      activebackground=NEGRO_HOVER, activeforeground='white', bd=0, padx=10, pady=4,
+                      activebackground=NEGRO_HOVER, activeforeground=HEAD_TXT, bd=0, padx=10, pady=4,
                       cursor='hand2', command=lambda: self._confirmar_y_cerrar('boton')).pack(side='right', padx=6)
         # #1995 Báscula / romana: configuración y peso en vivo.
-        tk.Button(header, text="Báscula", font=("Segoe UI", 11, "bold"), fg='white', bg=NEGRO,
-                  activebackground=NEGRO_HOVER, activeforeground='white',
+        tk.Button(header, text="Báscula", font=("Segoe UI", 11, "bold"), fg=HEAD_TXT, bg=NEGRO,
+                  activebackground=NEGRO_HOVER, activeforeground=HEAD_TXT,
                   bd=0, cursor='hand2', command=self._open_bascula).pack(side='right', padx=6)
         # Línea verde agua (el color del cubo del logo): separa el encabezado
         # negro de la barra clara de abajo.
-        tk.Frame(self.root, bg=VERDE_LOGO, height=3).pack(fill='x')
+        tk.Frame(self.root, bg=HEAD_LINEA, height=1 if IS_LINUX else 3).pack(fill='x')
 
         # --- Barra de conexión ---
         status_bar = tk.Frame(self.root, bg=STRIP, height=34)
@@ -4630,9 +4703,9 @@ class MainWindow:
         self.lbl_server.pack(side='left', padx=(10, 0))
 
         # --- Impresiones viejas en espera (#4770): solo se ve si hay ---
-        self.barra_retenidos = tk.Frame(self.root, bg='#fef3c7')
+        self.barra_retenidos = tk.Frame(self.root, bg=AVISO_BG)
         self.lbl_retenidos = tk.Label(self.barra_retenidos, text="", font=("Segoe UI", 12, "bold"),
-                                      fg='#92400e', bg='#fef3c7')
+                                      fg=AVISO_TXT, bg=AVISO_BG)
         self.lbl_retenidos.pack(side='left', padx=14, pady=8)
         ttk.Button(self.barra_retenidos, text="Ver", style='Claro.TButton',
                    command=self._open_retenidos).pack(side='right', padx=14, pady=6)
@@ -4672,7 +4745,7 @@ class MainWindow:
         self.tree.column('printer', width=300, minwidth=200, stretch=True)
         self.tree.column('description', width=220, minwidth=140, stretch=False)
         self.tree.column('options', width=350, minwidth=200, stretch=True)
-        self.tree.tag_configure('par', background='#f5f8fc')
+        self.tree.tag_configure('par', background=FILA_PAR)
         self.tree.pack(side='left', fill='both', expand=True)
 
         scrollbar = ttk.Scrollbar(table_frame, orient='vertical', command=self.tree.yview)
@@ -4683,7 +4756,7 @@ class MainWindow:
         self.lbl_vacia = tk.Label(
             self.tree, text="Todavía no hay impresoras en este equipo.\n"
                             "Toque «+ Agregar impresora» para configurar la primera.",
-            font=("Segoe UI", 13), fg=MUTED, bg='white', justify='center')
+            font=("Segoe UI", 13), fg=MUTED, bg=CAMPO, justify='center')
 
         self.tree.bind('<<TreeviewSelect>>', lambda e: self._actualizar_botones())
         self.tree.bind('<Double-1>', lambda e: self.tree.focus() and self._edit_printer())
@@ -4733,14 +4806,14 @@ class MainWindow:
 
         self.log_text = scrolledtext.ScrolledText(
             log_card, wrap='word', font=("Consolas", 10), state='disabled',
-            bg='#0f1d33', fg='#d6e2f0', insertbackground='white', height=4,
+            bg=REG_BG, fg=REG_TXT, insertbackground=REG_TXT, height=4,
             bd=0, padx=8, pady=6,
         )
         self.log_text.pack(fill='x', padx=12, pady=(0, 12))
 
         # Tags para colores en log
-        self.log_text.tag_configure('error', foreground='#fca5a5')
-        self.log_text.tag_configure('ok', foreground='#86efac')
+        self.log_text.tag_configure('error', foreground=REG_MAL)
+        self.log_text.tag_configure('ok', foreground=REG_OK)
 
     def _tarjeta_contador(self, padre, titulo, color):
         """Tarjeta blanca con un número grande. Devuelve el Label del número."""
@@ -4801,11 +4874,11 @@ class MainWindow:
             self.lbl_err.config(text=str(self.client.jobs_err))
             estado, ultima, hora = getattr(self.client, 'estado_version', ('', '', ''))
             if estado == 'aldia':
-                self.lbl_version.config(text=f"✓ Última versión · {hora}", fg='#86efac')
+                self.lbl_version.config(text=f"✓ Última versión · {hora}", fg=HEAD_OK)
             elif estado == 'nueva':
-                self.lbl_version.config(text=f"⬆ Actualizando a v{ultima}…", fg='#fde68a')
+                self.lbl_version.config(text=f"⬆ Actualizando a v{ultima}…", fg=HEAD_AVISO)
             elif estado == 'error':
-                self.lbl_version.config(text="No se pudo revisar la versión", fg='#fca5a5')
+                self.lbl_version.config(text="No se pudo revisar la versión", fg=HEAD_MAL)
         self.lbl_colas.config(text=str(len(self.config.get('printers', []))))
         self._actualizar_retenidos()
         self.root.after(2000, self._update_counters)
@@ -5041,15 +5114,15 @@ class MainWindow:
         lbl_prueba.grid(row=3, column=0, columnspan=2, sticky='w', pady=(4, 0))
 
         def _probar_conexion():
-            lbl_prueba.config(text="Probando…", foreground='gray')
+            lbl_prueba.config(text="Probando…", foreground=NOTA)
             dlg.update_idletasks()
             ok, msg = probar_ip(entry_host.get(), entry_puerto.get())
-            lbl_prueba.config(text=msg, foreground=('green' if ok else 'red'))
+            lbl_prueba.config(text=msg, foreground=(OK_TXT if ok else MAL_TXT))
 
         ttk.Button(f_ip, text="Probar conexión", command=_probar_conexion)\
             .grid(row=2, column=1, sticky='w', padx=(5, 0), pady=(6, 0))
         ttk.Label(f_ip, text="La mayoría de impresoras de red usan el puerto 9100",
-                  font=("Segoe UI", 8), foreground='gray')\
+                  font=("Segoe UI", 8), foreground=NOTA)\
             .grid(row=4, column=0, columnspan=2, sticky='w')
 
         # -- Serie
@@ -5061,7 +5134,7 @@ class MainWindow:
         combo_baud = ttk.Combobox(f_serial, values=BAUDIOS_COMUNES, width=10, state='readonly')
         combo_baud.grid(row=1, column=1, padx=(5, 0), sticky='w', pady=(5, 0))
         ttk.Label(f_serial, text="Si sale texto ilegible, casi siempre es la velocidad",
-                  font=("Segoe UI", 8), foreground='gray')\
+                  font=("Segoe UI", 8), foreground=NOTA)\
             .grid(row=2, column=0, columnspan=2, sticky='w', pady=(4, 0))
         f_serial.columnconfigure(1, weight=1)
 
@@ -5071,7 +5144,7 @@ class MainWindow:
         combo_bt = ttk.Combobox(f_bt, values=listar_bluetooth(), width=32)
         combo_bt.grid(row=0, column=1, padx=(5, 0), sticky='ew')
         ttk.Label(f_bt, text="Solo aparecen los equipos ya emparejados en el sistema",
-                  font=("Segoe UI", 8), foreground='gray')\
+                  font=("Segoe UI", 8), foreground=NOTA)\
             .grid(row=1, column=0, columnspan=2, sticky='w', pady=(4, 0))
         f_bt.columnconfigure(1, weight=1)
 
@@ -5081,7 +5154,7 @@ class MainWindow:
         entry_virtual = ttk.Entry(f_virtual, width=32)
         entry_virtual.grid(row=0, column=1, padx=(5, 0), sticky='ew')
         ttk.Label(f_virtual, text="Ej: /dev/usb/lp0",
-                  font=("Segoe UI", 8), foreground='gray')\
+                  font=("Segoe UI", 8), foreground=NOTA)\
             .grid(row=1, column=0, columnspan=2, sticky='w', pady=(4, 0))
         f_virtual.columnconfigure(1, weight=1)
 
@@ -5092,14 +5165,14 @@ class MainWindow:
         ttk.Label(frame, text="Código de cola:").grid(row=2, column=0, sticky='w', pady=5)
         entry_code = ttk.Entry(frame, width=37)
         entry_code.grid(row=2, column=1, padx=(5, 0), pady=5, sticky='ew')
-        ttk.Label(frame, text="Ej: 301", font=("Segoe UI", 8), foreground='gray')\
+        ttk.Label(frame, text="Ej: 301", font=("Segoe UI", 8), foreground=NOTA)\
             .grid(row=3, column=1, sticky='w', padx=(5, 0))
 
         ttk.Label(frame, text="Empresa (BD):").grid(row=4, column=0, sticky='w', pady=5)
         entry_empresa = ttk.Entry(frame, width=37)
         entry_empresa.grid(row=4, column=1, padx=(5, 0), pady=5, sticky='ew')
         ttk.Label(frame, text="Nombre de la base de datos (ej: invefacon, fiorella)",
-                  font=("Segoe UI", 8), foreground='gray')\
+                  font=("Segoe UI", 8), foreground=NOTA)\
             .grid(row=5, column=1, sticky='w', padx=(5, 0))
 
         ttk.Label(frame, text="Descripción:").grid(row=6, column=0, sticky='w', pady=5)
@@ -5156,7 +5229,7 @@ class MainWindow:
         combo_fsize.grid(row=1, column=1, padx=(5, 0), sticky='w', pady=(5, 0))
         combo_fsize.set(str(perfil.get('spoolerFontSize', 10)))
 
-        aviso_modo = ttk.Label(frame, text="", font=("Segoe UI", 8), foreground='gray')
+        aviso_modo = ttk.Label(frame, text="", font=("Segoe UI", 8), foreground=NOTA)
         aviso_modo.grid(row=10, column=0, columnspan=2, sticky='w')
 
         def _transporte_actual():
@@ -5356,7 +5429,7 @@ class MainWindow:
 
         btn_frame = ttk.Frame(frame)
         btn_frame.grid(row=11, column=0, columnspan=2, pady=(12, 0))
-        ttk.Button(btn_frame, text="Guardar" if editando else "Agregar",
+        ttk.Button(btn_frame, text="Guardar" if editando else "Agregar", style=EST_GUARDAR,
                    command=_guardar).pack(side='left', padx=5)
         ttk.Button(btn_frame, text="Cancelar", command=dlg.destroy).pack(side='left')
 
@@ -5544,7 +5617,7 @@ class MainWindow:
 
         btn_frame = ttk.Frame(frame)
         btn_frame.grid(row=3, column=0, columnspan=2, pady=(12, 0))
-        ttk.Button(btn_frame, text="Guardar y Reconectar", command=do_save).pack(side='left', padx=5)
+        ttk.Button(btn_frame, text="Guardar y Reconectar", style=EST_GUARDAR, command=do_save).pack(side='left', padx=5)
         ttk.Button(btn_frame, text="Cancelar", command=dlg.destroy).pack(side='left')
 
     def _open_bascula(self):
@@ -5598,7 +5671,7 @@ class MainWindow:
         ttk.Label(frame, text="Últimas tramas recibidas (crudas):").grid(
             row=7, column=0, columnspan=4, sticky='w', pady=(10, 2))
         txt = scrolledtext.ScrolledText(frame, height=8, width=70, font=("Consolas", 9),
-                                        state='disabled', bg='#0f1d33', fg='#d6e2f0', bd=0)
+                                        state='disabled', bg=REG_BG, fg=REG_TXT, bd=0)
         txt.grid(row=8, column=0, columnspan=4, sticky='ew')
 
         def _leer_form():
@@ -5653,8 +5726,8 @@ class MainWindow:
         ttk.Button(botones, text="Cerrar", command=_cerrar).pack(side='left', padx=5)
         dlg.protocol("WM_DELETE_WINDOW", _cerrar)
 
-        colores = {'conectado': '#15803d', 'conectando': '#b45309', 'error': '#b91c1c',
-                   'detenido': '#6b7280'}
+        colores = {'conectado': OK_TXT, 'conectando': AMBAR, 'error': MAL_TXT, 'detenido': MUTED} if IS_LINUX else {
+            'conectado': '#15803d', 'conectando': '#b45309', 'error': '#b91c1c', 'detenido': '#6b7280'}
         ultimas = {'n': None}
 
         def _tic():
@@ -5664,17 +5737,17 @@ class MainWindow:
             lec = d['lectura']
             if lec.get('ok'):
                 lbl_peso.config(text=f"{lec['peso']:g} {lec['unidad']}",
-                                fg=(NAVY if lec['estable'] else '#b45309'))
+                                fg=(NAVY if lec['estable'] else AMBAR))
                 extra = ('ESTABLE' if lec['estable'] else 'EN MOVIMIENTO') + f" · {lec['modo']}"
                 if lec.get('sobrecarga'):
                     extra = 'SOBRECARGA'
                 elif not lec.get('valido'):
                     extra = 'LECTURA INVÁLIDA'
             else:
-                lbl_peso.config(text="—", fg='#6b7280')
+                lbl_peso.config(text="—", fg=MUTED if IS_LINUX else '#6b7280')
                 extra = 'sin lectura' + (' (vencida)' if lec.get('vencida') else '')
             txt_est = f"Estado: {d['estado']}" + (f" — {d['error']}" if d.get('error') else '')
-            lbl_est.config(text=f"{txt_est}   ·   {extra}", fg=colores.get(d['estado'], '#111'))
+            lbl_est.config(text=f"{txt_est}   ·   {extra}", fg=colores.get(d['estado'], TEXT))
             crudas = d['crudas']
             clave = (len(crudas), crudas[-1]['ts'] if crudas else 0)
             if clave != ultimas['n']:
