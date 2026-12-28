@@ -6,7 +6,11 @@ versión firmada donde hay una vieja. SOLO WINDOWS, igual que print_vigilante.py
 
   No está            → ventanita; se instala solo si dicen que sí
   Está, es vieja     → sin ventanita; Windows pide permiso esa única vez y conserva el ID
-  Está, es la nueva  → nada: trae su propio actualizador (#4461)
+  Está, es la nueva  → nada: trae su propio actualizador (#4461), que además quita cualquier Soporte viejo y conserva su ID
+  Hay un RustDesk y no se sabe si es nuestro → no se instala otro al lado; queda anotado
+
+«Está» = en cualquier carpeta, de 32 o de 64 bits y con cualquiera de los nombres que tuvo. Print solo mira: el que quita es el
+actualizador, que corre como sistema. Después se comprueba que quedó uno solo y con el mismo ID; si no, se anota.
 
 Print corre como usuario y su carpeta la puede cambiar cualquiera: NUNCA se eleva a sí mismo. Baja el .msi, comprueba la huella y la
 firma de Soporte Real con el archivo trabado, y se lo da a Windows, que pide el permiso mostrando quién lo firmó.
@@ -31,12 +35,17 @@ INSTALADOR = BASE + 'Factupos-SoporteRemoto.msi'
 FIRMANTE = 'Soporte Real S.R.L.'            # titular del certificado, exacto (el mismo que exige el actualizador)
 PREGUNTA = '¿Desea instalar FactuPOS Remoto para recibir soporte?'
 APP = 'Soporte Remoto Factupos'
+SERVIDOR = 'remote.factupos.com'
+COMUN = 'RustDesk'                          # el programa común: es nuestro solo si apunta a nuestro servidor
+# Los mismos nombres que busca el actualizador (Limpieza.cs, en rustdesk-srl)
+ANTERIORES = ('Soporte Remoto SRL', 'SoporteReal', 'Soporte Real', 'RusDeskSRL', 'RusDesKSRL', 'RuskDesk-SRL', 'Factupos_Remote_Desktop')
 AL_ABRIR = 600                              # recién abierta no se pregunta: están empezando a trabajar
 CADA = 6 * 3600
 OCUPADO = 300                               # si está imprimiendo o en una sesión, se vuelve a mirar
 QUIETO = 120                                # sin imprimir hace este rato
 DIAS_NO = 30
 TOPE = 120 * 1024 * 1024
+COMPROBAR = 900                             # lo que se espera a que el actualizador quite el viejo
 SIN_VENTANA = 0x08000000
 
 
@@ -48,12 +57,95 @@ def _programas():
     return os.environ.get('ProgramW6432') or os.environ.get('ProgramFiles') or 'C:\\Program Files'
 
 
+def _del_exe(t):
+    """La carpeta de «"C:\\x\\y.exe" --algo» o «C:\\x\\y.exe,0»."""
+    t = t if isinstance(t, str) else ''
+    f = t.lower().find('.exe')
+    return os.path.dirname(t[:f + 4].strip().lstrip('"')) if f > 0 else ''
+
+
+def _nuestro(nombre):
+    """El RustDesk común, ¿apunta a nuestro servidor? Se mira la configuración de este usuario, que es la que se puede leer."""
+    if nombre != COMUN:
+        return True
+    try:
+        with open(os.path.join(os.environ.get('APPDATA', ''), COMUN, 'config', COMUN + '2.toml'), encoding='utf-8', errors='replace') as f:
+            return SERVIDOR in f.read().lower()
+    except OSError:
+        return False
+
+
+def instalados():
+    """→ [(nombre, carpeta, ¿nuestro?)] sin repetir: registro de 64 y de 32 bits, servicios y Archivos de programa."""
+    import winreg
+    nombres = (APP,) + ANTERIORES + (COMUN,)
+    casas = [c for c in {os.environ.get(v) for v in ('ProgramW6432', 'ProgramFiles', 'ProgramFiles(x86)')} if c]
+    halla = {}
+
+    def suma(nombre, carpeta):
+        carpeta = os.path.normpath(carpeta.strip().strip('"')) if carpeta and carpeta.strip() else ''
+        if carpeta and os.path.isfile(os.path.join(carpeta, nombre + '.exe')):
+            halla.setdefault(carpeta.lower(), (nombre, carpeta, _nuestro(nombre)))
+
+    def dato(k, n):
+        try:
+            v = winreg.QueryValueEx(k, n)[0]
+            return v if isinstance(v, str) else ''
+        except OSError:
+            return ''
+    raiz = r'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall'
+    for vista in (winreg.KEY_WOW64_64KEY, winreg.KEY_WOW64_32KEY):
+        try:
+            k = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, raiz, 0, winreg.KEY_READ | vista)
+        except OSError:
+            continue
+        with k:
+            for i in range(winreg.QueryInfoKey(k)[0]):
+                try:
+                    clave = winreg.EnumKey(k, i)
+                    c = winreg.OpenKey(k, clave, 0, winreg.KEY_READ | vista)
+                except OSError:
+                    continue
+                with c:
+                    visto = dato(c, 'DisplayName')
+                    nombre = next((n for n in nombres if n.lower() in (clave.lower(), visto.lower())), APP if visto == 'FactuPOS Soporte' else '')
+                    if nombre:
+                        suma(nombre, dato(c, 'InstallLocation') or _del_exe(dato(c, 'DisplayIcon')))
+    for n in nombres:
+        try:
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r'SYSTEM\CurrentControlSet\Services' + '\\' + n) as k:
+                suma(n, _del_exe(dato(k, 'ImagePath')))
+        except OSError:
+            pass
+        for c in casas:
+            suma(n, os.path.join(c, n))
+    return list(halla.values())
+
+
 def situacion():
-    """'nuevo' (con actualizador) · 'viejo' · 'no' · 'otro' (un RustDesk que no es el nuestro: no se toca)"""
-    esta = lambda *r: os.path.exists(os.path.join(_programas(), *r))
-    if esta(APP, APP + '.exe'):
-        return 'nuevo' if esta('FactuPOS Actualizacion', 'FactuPOS-Actualizacion.exe') else 'viejo'
-    return 'otro' if esta('RustDesk', 'rustdesk.exe') else 'no'
+    """'nuevo' (con actualizador) · 'viejo' (cualquiera nuestro) · 'no' · 'otro' (un RustDesk que no se sabe nuestro: no se toca)"""
+    hay = instalados()
+    if any(n for n in hay if n[2]):
+        return 'nuevo' if os.path.exists(os.path.join(_programas(), 'FactuPOS Actualizacion', 'FactuPOS-Actualizacion.exe')) else 'viejo'
+    return 'otro' if hay else 'no'
+
+
+def su_id(hay=None):
+    """El ID del Soporte nuestro que está andando (o del primero que conteste). '' = no se supo."""
+    hay = [h for h in (instalados() if hay is None else hay) if h[2]]
+
+    def corre(orden):
+        try:
+            return subprocess.run(orden, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=15,
+                                  creationflags=SIN_VENTANA).stdout.decode('ascii', 'replace').strip()
+        except (OSError, subprocess.SubprocessError):
+            return ''
+    hay.sort(key=lambda h: 'RUNNING' not in corre(['sc', 'query', h[0]]))
+    for n, c, _ in hay:
+        v = corre([os.path.join(c, n + '.exe'), '--get-id'])
+        if 6 <= len(v) <= 12 and v.isdigit():
+            return v
+    return ''
 
 
 def sirve_este_windows():
@@ -80,7 +172,7 @@ def en_sesion():
     import win32com.client
     pythoncom.CoInitialize()
     try:
-        q = "SELECT CommandLine FROM Win32_Process WHERE Name = '%s.exe'" % APP
+        q = 'SELECT CommandLine FROM Win32_Process WHERE ' + ' OR '.join("Name = '%s.exe'" % n for n in (APP,) + ANTERIORES + (COMUN,))
         return any('--cm' in (p.CommandLine or '') for p in win32com.client.GetObject('winmgmts:').ExecQuery(q))
     except Exception:
         return True
@@ -236,12 +328,31 @@ class Soporte:
         time.sleep(QUIETO)
         return not self.ocupado() and self.movidas() == n and not en_sesion()
 
+    def _comprobar(self, antes, espera):
+        """Que haya quedado uno solo y con el mismo ID. Se anota solo si no."""
+        fin = time.time() + espera
+        while True:
+            hay = [h for h in instalados() if h[2]]
+            ahora = su_id(hay)
+            if len(hay) == 1 and ahora == antes:
+                break
+            if time.time() >= fin:
+                if len(hay) > 1:
+                    self.anotar('quedaron_dos', ' · '.join(h[1] for h in hay))
+                if ahora != antes:
+                    self.anotar('cambio_id', 'Antes %s, ahora %s' % (antes, ahora or 'no contesta'))
+                break
+            time.sleep(15)
+        self._guardar(antes='')
+
     def revisar(self):
         """Una vuelta. Devuelve en qué quedó (para las pruebas y para saber cuándo volver)."""
-        s = situacion()
-        if s in ('nuevo', 'otro') or not sirve_este_windows():
-            return s
         d = self._leer()
+        if d.get('antes'):
+            self._comprobar(d['antes'], 0)                  # quedó sin comprobar: se apagó o se cerró a mitad
+        s = situacion()
+        if s == 'nuevo' or not sirve_este_windows():
+            return s
         if float(d.get('hasta') or 0) > time.time():
             return 'esperando'
         with urllib.request.urlopen(MANIFIESTO, timeout=20) as r:
@@ -251,11 +362,17 @@ class Soporte:
         version, huella = str(m['version']), str(m['sha256']).lower()
         if d.get('hecha') == version:
             return 'hecha'
+        if s == 'otro':
+            if not d.get('otro'):
+                self._guardar(otro=True)
+                self.anotar('otro_programa', 'Hay un RustDesk que no se sabe si es nuestro: %s' % ', '.join(h[1] for h in instalados()))
+            return s
         if not self._libre():
             return 'ocupado'
         # Se guarda ANTES de preguntar: si no se puede guardar, tampoco se pregunta (si no, preguntaría a cada rato)
         self._guardar(hasta=time.time() + DIAS_NO * 86400)
         v = None
+        antes = su_id() if s == 'viejo' else ''
         if s == 'no':
             v = Ventanita(self.root)
             if not v.preguntar():
@@ -275,6 +392,9 @@ class Soporte:
             self.anotar(q, 'Versión %s' % version)
             if v:
                 v.avisar('Listo: FactuPOS Remoto quedó instalado.')
+            if antes:
+                self._guardar(antes=antes)
+                self._comprobar(antes, COMPROBAR)
             if self.despues:
                 self.despues()
             return q

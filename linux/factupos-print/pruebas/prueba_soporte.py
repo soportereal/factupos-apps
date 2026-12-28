@@ -80,6 +80,30 @@ def ident():
 sys.stdout.reconfigure(encoding='utf-8')
 print('== No está instalado')
 ok('lo ve', ps.situacion() == 'no', ps.situacion()); ok('este Windows sirve', ps.sirve_este_windows())
+# Uno viejo, esté donde esté: 32 bits, otra carpeta, otro nombre, solo el servicio
+import winreg
+U = r'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall'
+def finge(nombre, carpeta):
+    os.makedirs(carpeta); shutil.copy(r'C:\Windows\System32\whoami.exe', os.path.join(carpeta, nombre + '.exe'))
+def entrada(vista, nombre, donde, icono=''):
+    with winreg.CreateKeyEx(winreg.HKEY_LOCAL_MACHINE, U + '\\' + nombre, 0, winreg.KEY_WRITE | vista) as k:
+        winreg.SetValueEx(k, 'DisplayName', 0, winreg.REG_SZ, nombre); winreg.SetValueEx(k, 'InstallLocation', 0, winreg.REG_SZ, donde); winreg.SetValueEx(k, 'DisplayIcon', 0, winreg.REG_SZ, icono)
+def saca(vista, nombre):
+    winreg.DeleteKeyEx(winreg.HKEY_LOCAL_MACHINE, U + '\\' + nombre, vista, 0)
+X86 = r'C:\Program Files (x86)'
+c = os.path.join(X86, ps.APP); finge(ps.APP, c); ok('ve uno de 32 bits', ps.situacion() == 'viejo', ps.instalados()); shutil.rmtree(c)
+for vista, bits in ((winreg.KEY_WOW64_32KEY, 32), (winreg.KEY_WOW64_64KEY, 64)):
+    c = r'C:\Otra carpeta\uno'; finge('Soporte Remoto SRL', c); entrada(vista, 'Soporte Remoto SRL', c)
+    ok('ve uno en otra carpeta y con otro nombre, registro de %d' % bits, ps.situacion() == 'viejo' and len(ps.instalados()) == 1, ps.instalados())
+    entrada(vista, 'Soporte Remoto SRL', '', '"%s\\Soporte Remoto SRL.exe",0' % c); ok('    y por su ícono', ps.situacion() == 'viejo', ps.instalados())
+    saca(vista, 'Soporte Remoto SRL'); ok('    sin registro no lo inventa', ps.situacion() == 'no', ps.instalados()); shutil.rmtree(r'C:\Otra carpeta')
+c = r'C:\Otra carpeta\dos'; finge('Soporte Remoto SRL', c); subprocess.run(['sc', 'create', 'Soporte Remoto SRL', 'binPath=', '"%s\\Soporte Remoto SRL.exe" --service' % c], stdout=subprocess.DEVNULL)
+ok('ve uno por su servicio', ps.situacion() == 'viejo', ps.instalados()); subprocess.run(['sc', 'delete', 'Soporte Remoto SRL'], stdout=subprocess.DEVNULL); shutil.rmtree(r'C:\Otra carpeta')
+c = os.path.join(X86, 'RustDesk'); finge('RustDesk', c); ok('un RustDesk ajeno no es nuestro', ps.situacion() == 'otro', ps.instalados())
+poner(); r = vuelta(); ok('    no pregunta ni instala, y lo anota', r == ('otro', [], ['otro_programa']), r); r = vuelta(olvida=False); ok('    una sola vez', r == ('otro', [], []), r)
+t = os.path.join(os.environ['APPDATA'], 'RustDesk', 'config'); os.makedirs(t, exist_ok=True); open(os.path.join(t, 'RustDesk2.toml'), 'w').write("[options]\ncustom-rendezvous-server = 'remote.factupos.com'\n")
+ok('el que apunta a nuestro servidor sí', ps.situacion() == 'viejo', ps.instalados()); shutil.rmtree(c); shutil.rmtree(os.path.dirname(t))
+ok('no quedó nada de la prueba', ps.situacion() == 'no', ps.instalados())
 poner(activo=False); r = vuelta(); ok('interruptor apagado: nada', r == ('no le toca', [], []), r)
 poner(porcentaje=0); r = vuelta(); ok('no elegido: nada', r == ('no le toca', [], []), r)
 json.dump({'activo': True, 'version': '1.5.3', 'sha256': 'x'}, open(os.path.join(WEB, 'm.json'), 'w')); r = vuelta(); ok('sin la parte de Print: nada', r[0] == 'no le toca', r)
@@ -125,7 +149,7 @@ if fallas:
 # El ID lo lee la misma función del programa, recién instalado y en un hilo (así corre después de instalar): no puede quedarse pegada
 import ast
 f = [n for n in ast.parse(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'factupos_print_client.py'), encoding='utf-8').read()).body if isinstance(n, ast.FunctionDef) and n.name == 'id_de_soporte']
-ns = {'os': os, 'IS_LINUX': False}; exec(compile(ast.Module(f, []), 'print', 'exec'), ns)
+ns = {'os': os, 'IS_LINUX': False, 'soporte': ps}; exec(compile(ast.Module(f, []), 'print', 'exec'), ns)
 for espera in (0, 60):
     time.sleep(espera); leido = []; t0 = time.time()
     h = threading.Thread(target=lambda: leido.append(ns['id_de_soporte']()), daemon=True); h.start(); h.join(60)
@@ -140,6 +164,10 @@ x = subprocess.Popen('"%s" /k rem --cm' % os.path.join(p, ps.APP + '.exe'), stdi
 r = vuelta(); ok('con una sesión de soporte abierta: espera', r[0] == 'ocupado', r); x.kill(); time.sleep(1)
 r = vuelta(); ok('la actualiza sin ventanita', r[0] == 'actualizado' and r[1] == [] and r[2] == ['actualizado'], r)
 time.sleep(12); ok('conserva el ID', ident() == uno)
+# El instalador de hoy todavía no quita el viejo: Print lo tiene que decir
+ps.COMPROBAR = 3; c = os.path.join(X86, 'Soporte Remoto SRL'); finge('Soporte Remoto SRL', c)
+r = vuelta(); ok('si quedan dos, lo anota', r[0] == 'actualizado' and 'quedaron_dos' in r[2] and 'cambio_id' not in r[2], r); shutil.rmtree(c)
+json.dump({'antes': '111222333'}, open(app.archivo, 'w')); r = vuelta(olvida=False); ok('si cambió el ID, lo anota aunque se haya cerrado a mitad', 'cambio_id' in r[2], r)
 print('== Ya está la nueva')
 os.makedirs(r'C:\Program Files\FactuPOS Actualizacion', exist_ok=True); open(r'C:\Program Files\FactuPOS Actualizacion\FactuPOS-Actualizacion.exe', 'w').close()
 r = vuelta(); ok('no hace nada', r == ('nuevo', [], []), r)

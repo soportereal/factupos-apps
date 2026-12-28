@@ -20,5 +20,5 @@ Vale 'es el mismo programa firmado' ((Get-FileHash "$app\factupos-print.exe").Ha
 Vale 'conserva la configuración' ((Get-Content "$app\config.json" -Raw) -like '*PRUEBA-CI*')
 Start-Process "$app\factupos-print.exe" '--hidden'; Start-Sleep 25
 $n = @(Get-Process factupos-print -ErrorAction SilentlyContinue).Count; Vale 'abre, con su vigilante' ($n -ge 4) $n
-$r = Get-Content "$app\bitacora.jsonl" -Tail 1 -Encoding UTF8 -ErrorAction SilentlyContinue; Vale 'es la 4.70' ($r -like '*"version": "4.70"*') $r
+$r = Get-Content "$app\bitacora.jsonl" -Tail 1 -Encoding UTF8 -ErrorAction SilentlyContinue; Vale 'es la 4.71' ($r -like '*"version": "4.71"*') $r
 if ($malas) { throw "$malas mal" }; 'TODO BIEN'
