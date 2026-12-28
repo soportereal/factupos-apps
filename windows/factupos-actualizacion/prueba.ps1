@@ -82,6 +82,11 @@ if ($Parte -eq 'rechaza') {
     Vale 'no escribe en su carpeta' ((Como 'copy /y C:\Windows\System32\calc.exe "C:\Program Files\FactuPOS Actualizacion\FactuPOS-Actualizacion.exe"') -ne 0)
     Vale 'la tarea sigue apuntando al actualizador' ((Get-ScheduledTask 'FactuPOS Actualizacion').Actions[0].Execute.Trim('"') -eq $Act)
 
+    "== Lo que va a hacer Print: leer el ID con un usuario normal"
+    New-Item -ItemType Directory C:\leer | Out-Null; icacls C:\leer /grant "${u}:(OI)(CI)M" | Out-Null
+    $c = Como "`"`"C:\Program Files\$App\$App.exe`" --get-id > C:\leer\id.txt 2>&1`""
+    $leido = (Get-Content C:\leer\id.txt -Raw -ErrorAction SilentlyContinue); Vale 'un usuario normal lee el mismo ID' ("$leido".Trim() -eq $id) "salida $c, largo $("$leido".Trim().Length)"
+
     "== Lo que no se instala"
     $ok4 = Variante 'v4' '1.5.4' $bueno
     function No([string]$que, [string]$dice) { $c = Correr '--ahora'; $r = Registro; Vale $que (($r -like "*$dice*") -and (Version) -eq $v0) "$c · $r · $(Version)" }
@@ -119,8 +124,20 @@ else {
     Vale 'mismo ID' ((Id) -eq $id); Vale 'servicio andando' ((Get-Service $App).Status -eq 'Running')
     $c = Correr '--ahora'; Vale 'no repite la que falló' ((Registro) -like '*ya falló*') (Registro)
 
+    "== Se instala bien pero el servicio queda muerto: la quita y repone la anterior"
+    Publicar (Variante 'v6' '1.5.6' $bueno) '1.5.6'
+    $rompe = Start-Job { param($app)
+        for ($i = 0; $i -lt 600; $i++) {
+            $v = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object { $_.DisplayName -in $app, 'FactuPOS Soporte' }).DisplayVersion
+            if ($v -like '1.5.6*' -and (Get-Service $app -ErrorAction SilentlyContinue)) { sc.exe config $app start= disabled | Out-Null; sc.exe stop $app | Out-Null; return "roto en $v" }
+            Start-Sleep -Milliseconds 500
+        } } -ArgumentList $App
+    $c = Correr '--ahora'; "  $(Receive-Job $rompe -Wait)"; "  $(Registro)"
+    Vale 'volvió a la 1.5.4' ((Version) -like '1.5.4*' -and (Registro) -like '*servicio*se volvió*') "$c · $(Version)"
+    Vale 'mismo ID' ((Id) -eq $id); Vale 'servicio andando' ((Get-Service $App).Status -eq 'Running')
+
     "== Baja"
     $c = Correr '--desinstalar'; Vale 'quita la tarea' (-not (Get-ScheduledTask 'FactuPOS Actualizacion' -ErrorAction SilentlyContinue)) $c
     Vale 'Soporte sigue instalado' ((Get-Service $App).Status -eq 'Running')
 }
-if ($malas) { throw "$malas pruebas mal" }; 'todo bien'
+if ($malas) { throw "$malas pruebas mal" }; 'todo bien'; exit 0
