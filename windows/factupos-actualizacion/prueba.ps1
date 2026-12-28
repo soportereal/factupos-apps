@@ -68,6 +68,8 @@ $p = Start-Process msiexec "/i `"$W\base.msi`" /qn /norestart" -Wait -PassThru; 
 Start-Sleep 12; $id = Id; $v0 = Version
 "  versión $v0, servicio $((Get-Service $App).Status)"; Vale 'contesta su ID' ($id -match '^\d{6,12}$') $id.Length
 
+$deprint = (python "$PSScriptRoot\leer_id.py" "$PSScriptRoot\..\..\linux\factupos-print\factupos_print_client.py" | Out-String).Trim(); Vale 'FactuPOS Print lee el mismo ID' ($deprint -eq $id) $deprint.Length
+
 "== Alta del actualizador"
 $p = Start-Process $Exe '--instalar' -Wait -PassThru; Vale 'se instala' ($p.ExitCode -eq 0 -and (Test-Path $Act)) $p.ExitCode
 $t = Get-ScheduledTask 'FactuPOS Actualizacion'; Vale 'la tarea corre como sistema' ($t.Principal.UserId -in 'SYSTEM', 'S-1-5-18') $t.Principal.UserId
