@@ -48,6 +48,16 @@ jobs:
           pip install "websockets<13"
           python linux/factupos-print/pruebas/prueba_windows.py dist/FactuPOS_Print${{ matrix.suffix }}.exe
 
+      # #5019: ofrecer FactuPOS Soporte, con el instalador publicado. También con Python de 32 bits: hay Print de 32 en Windows de 64
+      - name: Probar la oferta de Soporte
+        if: always() && !cancelled()
+        shell: pwsh
+        timeout-minutes: 15
+        run: |
+          (Get-Content "$env:windir\System32\drivers\etc\hosts") -notmatch 'soportereal|print\.' | Set-Content "$env:windir\System32\drivers\etc\hosts"
+          ipconfig /flushdns | Out-Null
+          linux/factupos-print/pruebas/prueba_soporte.ps1
+
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:

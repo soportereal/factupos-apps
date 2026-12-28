@@ -92,6 +92,7 @@ LOG_FILE = os.path.join(DATA_DIR, 'print_client.log')
 vig = None
 if IS_WINDOWS:
     import print_vigilante as vig
+    import print_soporte as soporte
     if len(sys.argv) == 3 and sys.argv[1] == '--vigilar':
         vig.vigilar(int(sys.argv[2]), DATA_DIR)
         sys.exit(0)
@@ -4648,6 +4649,14 @@ class MainWindow:
 
         # Avisar qué versión tiene este equipo (#2886). Solo al abrir, en segundo plano.
         threading.Thread(target=avisar_version, args=(config,), daemon=True).start()
+
+        # Ofrecer FactuPOS Soporte donde falta (#5019). Apagado desde el sitio hasta que se encienda por etapas.
+        if self.bitacora:
+            soporte.Soporte(self.root, DATA_DIR, id_del_equipo,
+                            lambda: IMPRESION_LOCK.locked() or bool(self.client._en_fila),
+                            lambda: self.client.jobs_ok + self.client.jobs_err,
+                            lambda motivo, detalle: self.bitacora.anotar('soporte', motivo, detalle), log,
+                            lambda: (time.sleep(60), avisar_version(config))).encender()
 
         self._update_counters()
 

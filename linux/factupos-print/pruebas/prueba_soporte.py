@@ -1,0 +1,132 @@
+"""#5019 — la corre prueba_soporte.ps1 en GitHub (print.yml)."""
+import functools, glob, hashlib, http.server, json, logging, os, shutil, subprocess, sys, threading, time
+import tkinter as tk
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+import print_soporte as ps
+
+W = os.environ['SUMA']; WEB = os.path.join(W, 'web'); D = os.path.join(W, 'datos'); os.makedirs(D, exist_ok=True)
+EXE = os.path.join(r'C:\Program Files', ps.APP, ps.APP + '.exe')
+sesion = os.path.join(W, ps.APP + '.exe')
+fallas, notas, avisos, cuenta = [], [], [], [0]
+
+
+def ok(n, bien, extra=''):
+    print(('OK   ' if bien else 'MAL  ') + n, '' if bien else extra, flush=True)
+    if not bien:
+        fallas.append(n)
+
+
+http.server.SimpleHTTPRequestHandler.log_message = lambda *a: None
+s = http.server.ThreadingHTTPServer(('127.0.0.1', 8098), functools.partial(http.server.SimpleHTTPRequestHandler, directory=WEB))
+threading.Thread(target=s.serve_forever, daemon=True).start()
+ps.MANIFIESTO, ps.INSTALADOR = 'http://127.0.0.1:8098/m.json', 'http://127.0.0.1:8098/i.msi'
+ps.QUIETO = 2
+root = tk.Tk(); root.withdraw()
+ocupado = [False]
+app = ps.Soporte(root, D, lambda: 'equipo-1', lambda: ocupado[0], lambda: cuenta[0], lambda m, d: notas.append(m), logging.getLogger(), lambda: avisos.append(1))
+
+
+def poner(msi='bueno', version='1.5.3', huella=None, **p):
+    shutil.copy(os.path.join(W, msi + '.msi'), os.path.join(WEB, 'i.msi'))
+    h = hashlib.sha256(open(os.path.join(WEB, 'i.msi'), 'rb').read()).hexdigest()
+    json.dump({'activo': False, 'version': version, 'sha256': huella or h, 'print': dict({'activo': True, 'porcentaje': 100}, **p)}, open(os.path.join(WEB, 'm.json'), 'w'))
+
+
+def vuelta(contesta=None, olvida=True, mientras=None):
+    """Una revisión, con la ventana de verdad. contesta: 'si' | 'no' | 'x' → (resultado, ¿salió la ventanita?, lo anotado)"""
+    if olvida and os.path.exists(app.archivo):
+        os.remove(app.archivo)
+    notas.clear(); r = []; vista = [False]; textos = []
+    ventana = [None]
+    original = ps.Ventanita
+    class V(original):
+        def __init__(self, *a):
+            super().__init__(*a); ventana[0] = self
+    ps.Ventanita = V
+    def hilo():
+        try:
+            r.append(app.revisar())
+        except Exception as e:
+            r.append('error: %r' % e)
+    threading.Thread(target=hilo, daemon=True).start()
+    fin = time.time() + 400; tocado = False
+    while time.time() < fin and not r:
+        root.update(); time.sleep(0.05)
+        v = ventana[0]
+        if v and v.w and not vista[0] and hasattr(v, 'b_si'):
+            vista[0] = True; textos.append(v.texto.cget('text'))
+            v.w.update()
+            for t in ('<Return>', '<space>'):
+                v.w.event_generate(t)
+            v.w.update()
+            ok('Enter y espacio no contestan', not v.listo.is_set())
+        if vista[0] and not tocado:
+            tocado = True
+            {'si': v.b_si.invoke, 'no': v.b_no.invoke, 'x': lambda: v._contestar(False)}[contesta]()
+        if mientras:
+            mientras()
+    root.update(); time.sleep(0.2); root.update()
+    if v and v.w:
+        textos.append(v.texto.cget('text')); v._cerrar()
+    ps.Ventanita = original
+    return (r or ['no terminó'])[0], textos, list(notas)
+
+
+def ident():
+    return subprocess.run([EXE, '--get-id'], stdout=subprocess.PIPE).stdout.decode().strip()
+
+
+print('== No está instalado')
+ok('lo ve', ps.situacion() == 'no', ps.situacion()); ok('este Windows sirve', ps.sirve_este_windows())
+poner(activo=False); r = vuelta(); ok('interruptor apagado: nada', r == ('no le toca', [], []), r)
+poner(porcentaje=0); r = vuelta(); ok('no elegido: nada', r == ('no le toca', [], []), r)
+json.dump({'activo': True, 'version': '1.5.3', 'sha256': 'x'}, open(os.path.join(WEB, 'm.json'), 'w')); r = vuelta(); ok('sin la parte de Print: nada', r[0] == 'no le toca', r)
+open(os.path.join(WEB, 'm.json'), 'w').write('<html>'); r = vuelta(); ok('manifiesto ilegible: nada', r[0].startswith('error') and not r[1] and not r[2], r)
+os.remove(os.path.join(WEB, 'm.json')); r = vuelta(); ok('sin internet: nada', r[0].startswith('error') and not r[1], r)
+poner(porcentaje=0, equipos=[hashlib.sha256(b'print:equipo-1').hexdigest()])
+ocupado[0] = True; r = vuelta(); ok('imprimiendo: espera', r == ('ocupado', [], []) and not os.path.exists(app.archivo), r); ocupado[0] = False
+def imprime(): cuenta[0] += 1
+r = vuelta(mientras=imprime); ok('acaba de imprimir: espera', r[0] == 'ocupado', r)
+r = vuelta('no'); ok('elegido: pregunta con el texto pedido', r[1][:1] == ['¿Desea instalar FactuPOS Remoto para recibir soporte?'], r)
+ok('dice que no: no instala y queda anotado', r[0] == 'rechazo' and r[2] == ['rechazo'] and ps.situacion() == 'no', r)
+r = vuelta(olvida=False); ok('no vuelve a preguntar', r == ('esperando', [], []), r)
+ok('por 30 días', 29.9 < (json.load(open(app.archivo))['hasta'] - time.time()) / 86400 < 30.1)
+r = vuelta('x'); ok('cerrarla es que no', r[0] == 'rechazo', r)
+for nombre, k in (('huella distinta', dict(huella='0' * 64)), ('firmado por otro', dict(msi='ajeno')), ('alterado', dict(msi='alterado'))):
+    poner(**k); r = vuelta('si')
+    ok(nombre + ': no instala y lo dice', r[0] == 'no_se_instalo' and r[2] == ['acepto', 'no_se_instalo'] and 'sigue funcionando' in r[1][-1] and ps.situacion() == 'no', r)
+poner(); os.remove(os.path.join(WEB, 'i.msi')); r = vuelta('si'); ok('no se puede descargar: lo dice', r[0] == 'no_se_instalo' and ps.situacion() == 'no', r)
+real = subprocess.run
+class C: returncode = 1602
+ps.subprocess.run = lambda a, **k: C if 'msiexec' in a[0] else real(a, **k)
+poner(); r = vuelta('si'); ok('no dan el permiso de Windows', r[0] == 'sin_permiso' and r[2] == ['acepto', 'sin_permiso'], r)
+ps.subprocess.run = real
+# mientras instala nadie puede cambiar el archivo
+cambio = []
+def meter():
+    for f in glob.glob(os.path.join(os.environ['TEMP'], 'fp-soporte-*', '*.msi')):
+        if os.path.getsize(f) == os.path.getsize(os.path.join(W, 'bueno.msi')) and subprocess.run('tasklist | findstr /i msiexec', shell=True, stdout=subprocess.DEVNULL).returncode == 0:
+            try:
+                open(f, 'r+b').close(); cambio.append('se pudo')
+            except OSError:
+                cambio.append('trabado')
+r = vuelta('si', mientras=meter)
+ok('acepta: se instala el firmado de verdad', r[0] == 'instalado' and r[2] == ['acepto', 'instalado'] and ps.situacion() == 'viejo', r)
+ok('y avisa que quedó', 'quedó instalado' in r[1][-1] and avisos == [1], r)
+ok('mientras instala el archivo está trabado', bool(cambio) and set(cambio) == {'trabado'}, set(cambio))
+ico = [f for c in (r'C:\Users\Public\Desktop', os.path.join(os.environ['USERPROFILE'], 'Desktop')) for f in os.listdir(c) if 'soporte' in f.lower()]
+ok('deja el ícono en el escritorio', bool(ico), ico); print('    ícono:', ico)
+ok('no deja archivos sueltos', not glob.glob(os.path.join(os.environ['TEMP'], 'fp-soporte-*')))
+time.sleep(12); uno = ident(); ok('contesta su ID', 6 <= len(uno) <= 12, len(uno))
+r = vuelta(olvida=False); ok('la misma versión no se repite', r == ('hecha', [], []), r)
+
+print('== Ya está, es vieja')
+p = os.path.join(W, 'c'); os.makedirs(p, exist_ok=True); shutil.copy(r'C:\Windows\System32\cmd.exe', os.path.join(p, ps.APP + '.exe'))
+x = subprocess.Popen('"%s" /k rem --cm' % os.path.join(p, ps.APP + '.exe'), stdin=subprocess.PIPE, stdout=subprocess.DEVNULL); time.sleep(2)
+r = vuelta(); ok('con una sesión de soporte abierta: espera', r[0] == 'ocupado', r); x.kill(); time.sleep(1)
+r = vuelta(); ok('la actualiza sin ventanita', r[0] == 'actualizado' and r[1] == [] and r[2] == ['actualizado'], r)
+time.sleep(12); ok('conserva el ID', ident() == uno)
+print('== Ya está la nueva')
+os.makedirs(r'C:\Program Files\FactuPOS Actualizacion', exist_ok=True); open(r'C:\Program Files\FactuPOS Actualizacion\FactuPOS-Actualizacion.exe', 'w').close()
+r = vuelta(); ok('no hace nada', r == ('nuevo', [], []), r)
+print('TODO BIEN' if not fallas else 'FALLARON: ' + ', '.join(fallas)); sys.exit(bool(fallas))
