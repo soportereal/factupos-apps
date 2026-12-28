@@ -122,6 +122,15 @@ ok('deja el ícono en el escritorio', bool(ico), ico); print('    ícono:', ico)
 ok('no deja archivos sueltos', not glob.glob(os.path.join(os.environ['TEMP'], 'fp-soporte-*')))
 if fallas:
     sys.exit('FALLARON: ' + ', '.join(fallas))
+# El ID lo lee la misma función del programa, recién instalado y en un hilo (así corre después de instalar): no puede quedarse pegada
+import ast
+f = [n for n in ast.parse(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'factupos_print_client.py'), encoding='utf-8').read()).body if isinstance(n, ast.FunctionDef) and n.name == 'id_de_soporte']
+ns = {'os': os, 'IS_LINUX': False}; exec(compile(ast.Module(f, []), 'print', 'exec'), ns)
+for espera in (0, 60):
+    time.sleep(espera); leido = []; t0 = time.time()
+    h = threading.Thread(target=lambda: leido.append(ns['id_de_soporte']()), daemon=True); h.start(); h.join(60)
+    print('    %d s después de instalar: %s en %.1f s' % (espera, 'PEGADA' if not leido else '%d cifras' % len(leido[0]), time.time() - t0), flush=True)
+ok('Print lee el ID después de instalar', bool(leido) and 6 <= len(leido[0]) <= 12, leido)
 time.sleep(12); uno = ident(); ok('contesta su ID', 6 <= len(uno) <= 12, len(uno))
 r = vuelta(olvida=False); ok('la misma versión no se repite', r == ('hecha', [], []), r)
 
