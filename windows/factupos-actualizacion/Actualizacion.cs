@@ -161,20 +161,21 @@ static class Actualizacion
         throw new Parar("la nueva falló (" + mal + "); " + (q == null ? "se volvió a la " + antes : "Y NO SE PUDO VOLVER: " + q));
     }
 
-    /** null = quedó bien: versión, servicio andando y mismo ID, en 3 minutos como mucho. */
+    /** null = quedó bien: versión, servicio andando y mismo ID, tres veces seguidas (30 s) y en 3 minutos como mucho. */
     static string Quedo(Version v, string id)
     {
-        string mal = "";
+        string mal = ""; int bien = 0;
         for (int i = 0; i < 18; i++)
         {
             Thread.Sleep(10000);
+            int van = bien; bien = 0;                                         // cualquier tropiezo vuelve a empezar la cuenta
             var s = Instalada();
             if (s == null) { mal = "no quedó instalado"; continue; }
             if (Corta(s.Version) != Corta(v)) { mal = "quedó la " + s.Version; continue; }
             try { using (var c = new ServiceController(App)) if (c.Status != ServiceControllerStatus.Running) { mal = "el servicio no arrancó"; continue; } }
             catch (InvalidOperationException) { mal = "no está el servicio"; continue; }
             string ahora = Id(s);
-            if (ahora == id) return null;
+            if (ahora == id) { bien = van + 1; if (bien == 3) return null; mal = "no se sostuvo"; continue; }
             mal = ahora == "" ? "no contesta su ID" : "cambió el ID";
         }
         return mal;

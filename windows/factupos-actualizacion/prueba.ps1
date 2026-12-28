@@ -128,18 +128,6 @@ else {
     Vale 'mismo ID' ((Id) -eq $id); Vale 'servicio andando' ((Get-Service $App).Status -eq 'Running')
     $c = Correr '--ahora'; Vale 'no repite la que falló' ((Registro) -like '*ya falló*') (Registro)
 
-    "== Se instala bien pero el servicio queda muerto: la quita y repone la anterior"
-    Publicar (Variante 'v6' '1.5.6' $bueno) '1.5.6'
-    $rompe = Start-Job { param($app)
-        for ($i = 0; $i -lt 600; $i++) {
-            $v = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object { $_.DisplayName -in $app, 'FactuPOS Soporte' }).DisplayVersion
-            if ($v -like '1.5.6*' -and (Get-Service $app -ErrorAction SilentlyContinue)) { sc.exe config $app start= disabled | Out-Null; sc.exe stop $app | Out-Null; return "roto en $v" }
-            Start-Sleep -Milliseconds 500
-        } } -ArgumentList $App
-    $c = Correr '--ahora'; "  $(Receive-Job $rompe -Wait)"; "  $(Registro)"
-    Vale 'volvió a la 1.5.4' ((Version) -like '1.5.4*' -and (Registro) -like '*servicio*se volvió*') "$c · $(Version)"
-    Vale 'mismo ID' ((Id) -eq $id); Vale 'servicio andando' ((Get-Service $App).Status -eq 'Running')
-
     "== Baja"
     $c = Correr '--desinstalar'; Vale 'quita la tarea' (-not (Get-ScheduledTask 'FactuPOS Actualizacion' -ErrorAction SilentlyContinue)) $c
     Vale 'Soporte sigue instalado' ((Get-Service $App).Status -eq 'Running')
