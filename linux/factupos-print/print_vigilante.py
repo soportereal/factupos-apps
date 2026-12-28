@@ -34,6 +34,7 @@ ENVIO_MAX = 500             # pendientes sin internet; más viejos se quedan sol
 DETALLE_MAX = 4000
 REAPERTURAS_MAX = 3
 REAPERTURAS_SEG = 600
+REVISAR_ACCESO = 30         # cada cuánto se mira que siga el acceso directo del escritorio
 ESPERA_REABRIR = 3          # deja que el instalador mate a los dos antes de reabrir
 
 MUTEX_SESION = 'Local\\FactuPOSPrint_Sesion'
@@ -470,39 +471,53 @@ def asegurar_arranque(log):
 
 
 def asegurar_acceso_directo(log):
-    """Si en el escritorio (el de este usuario o el de todos) no hay ningún acceso directo a este programa, lo crea.
-    Se mira a dónde apunta y no el nombre: si alguien lo renombró, no se duplica."""
+    """Mientras el programa esté abierto tiene que haber un acceso directo a él en el escritorio (el de este usuario o
+    el de todos): si lo borran, se vuelve a crear (#4830). Se mira a dónde apunta y no el nombre: renombrado no se duplica."""
     if not getattr(sys, 'frozen', False):
         return
 
-    def crear():
+    def buscar_o_crear(wsh, carpetas):
+        """→ ruta del acceso directo que hay, o del que se acaba de crear"""
+        exe = os.path.basename(sys.executable).lower()
+        for carpeta in carpetas:
+            for n in (os.listdir(carpeta) if os.path.isdir(carpeta) else ()):
+                if not n.lower().endswith('.lnk'):
+                    continue
+                ruta = os.path.join(carpeta, n)
+                try:
+                    destino = wsh.CreateShortcut(ruta).TargetPath
+                except Exception:
+                    continue        # un acceso directo dañado de otro programa
+                if os.path.basename(destino).lower() == exe:
+                    return ruta
+        ruta = os.path.join(carpetas[0], 'FactuPOS Print.lnk')
+        acceso = wsh.CreateShortcut(ruta)
+        acceso.TargetPath = sys.executable
+        acceso.WorkingDirectory = os.path.dirname(sys.executable)
+        acceso.Save()
+        log.info('Se creó el acceso directo en el escritorio (faltaba)')
+        return ruta
+
+    def cuidar():
+        ruta = fallo = None
         try:
             import pythoncom
             import win32com.client
             from win32com.shell import shell, shellcon
             pythoncom.CoInitialize()
-            try:
-                wsh = win32com.client.Dispatch('WScript.Shell')
-                propio, comun = (shell.SHGetFolderPath(0, c, None, 0) for c in
-                                 (shellcon.CSIDL_DESKTOPDIRECTORY, shellcon.CSIDL_COMMON_DESKTOPDIRECTORY))
-                exe = os.path.basename(sys.executable).lower()
-                for carpeta in (propio, comun):
-                    for n in (os.listdir(carpeta) if os.path.isdir(carpeta) else ()):
-                        if not n.lower().endswith('.lnk'):
-                            continue
-                        try:
-                            destino = wsh.CreateShortcut(os.path.join(carpeta, n)).TargetPath
-                        except Exception:
-                            continue        # un acceso directo dañado de otro programa
-                        if os.path.basename(destino).lower() == exe:
-                            return
-                acceso = wsh.CreateShortcut(os.path.join(propio, 'FactuPOS Print.lnk'))
-                acceso.TargetPath = sys.executable
-                acceso.WorkingDirectory = os.path.dirname(sys.executable)
-                acceso.Save()
-                log.info('Se creó el acceso directo en el escritorio (faltaba)')
-            finally:
-                pythoncom.CoUninitialize()
+            wsh = win32com.client.Dispatch('WScript.Shell')
         except Exception as e:
-            log.warning('No se pudo revisar el acceso directo del escritorio (%s)' % e)
-    threading.Thread(target=crear, daemon=True).start()
+            log.warning('No se puede cuidar el acceso directo del escritorio (%s)' % e)
+            return
+        while True:
+            try:
+                if not ruta or not os.path.exists(ruta):
+                    ruta = buscar_o_crear(wsh, [shell.SHGetFolderPath(0, c, None, 0) for c in
+                                                (shellcon.CSIDL_DESKTOPDIRECTORY, shellcon.CSIDL_COMMON_DESKTOPDIRECTORY)])
+                fallo = None
+            except Exception as e:
+                if str(e) != fallo:     # el mismo error no se repite en el registro cada 30 segundos
+                    fallo = str(e)
+                    log.warning('No se pudo revisar el acceso directo del escritorio (%s)' % e)
+            time.sleep(REVISAR_ACCESO)
+    threading.Thread(target=cuidar, daemon=True).start()
