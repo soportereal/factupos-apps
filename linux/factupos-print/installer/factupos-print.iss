@@ -60,6 +60,11 @@ UninstallDisplayName={#MyAppName}
 UninstallDisplayIcon={app}\{#MyAppExeName}
 ; Icono del instalador = la impresora de FactuPOS Print (#2886). El del programa lo pone PyInstaller (--icon).
 SetupIconFile=factupos-print.ico
+; #5019: firmados el instalador y el desinstalador. Solo con ISCC /DFIRMAR (rama firma-print, ver print.yml).
+#ifdef FIRMAR
+SignTool=fp
+SignedUninstaller=yes
+#endif
 #if ARCH == "x64"
   ; El instalador x64 solo corre/instala en Windows de 64-bit.
   ArchitecturesAllowed=x64compatible

@@ -6,7 +6,6 @@ import print_soporte as ps
 
 W = os.environ['SUMA']; WEB = os.path.join(W, 'web'); D = os.path.join(W, 'datos'); os.makedirs(D, exist_ok=True)
 EXE = os.path.join(r'C:\Program Files', ps.APP, ps.APP + '.exe')
-sesion = os.path.join(W, ps.APP + '.exe')
 fallas, notas, avisos, cuenta = [], [], [], [0]
 
 
@@ -49,23 +48,25 @@ def vuelta(contesta=None, olvida=True, mientras=None):
         except Exception as e:
             r.append('error: %r' % e)
     threading.Thread(target=hilo, daemon=True).start()
-    fin = time.time() + 400; tocado = False
-    while time.time() < fin and not r:
-        root.update(); time.sleep(0.05)
+    fin = time.time() + 400
+
+    def tic():
+        """Cada 50 ms dentro de mainloop(), como en el programa de verdad."""
         v = ventana[0]
         if v and v.w and not vista[0] and hasattr(v, 'b_si'):
             vista[0] = True; textos.append(v.texto.cget('text'))
-            v.w.update()
             for t in ('<Return>', '<space>'):
                 v.w.event_generate(t)
-            v.w.update()
-            ok('Enter y espacio no contestan', not v.listo.is_set())
-        if vista[0] and not tocado:
-            tocado = True
-            {'si': v.b_si.invoke, 'no': v.b_no.invoke, 'x': lambda: v._contestar(False)}[contesta]()
+            root.after(300, lambda: (ok('Enter y espacio no contestan', not v.listo.is_set()), 
+                                     {'si': v.b_si.invoke, 'no': v.b_no.invoke, 'x': lambda: v._contestar(False)}[contesta]()))
         if mientras:
             mientras()
-    root.update(); time.sleep(0.2); root.update()
+        if r or time.time() > fin:
+            root.after(300, root.quit)
+        else:
+            root.after(50, tic)
+    root.after(50, tic); root.mainloop()
+    v = ventana[0]
     if v and v.w:
         textos.append(v.texto.cget('text')); v._cerrar()
     ps.Ventanita = original
@@ -76,6 +77,7 @@ def ident():
     return subprocess.run([EXE, '--get-id'], stdout=subprocess.PIPE).stdout.decode().strip()
 
 
+sys.stdout.reconfigure(encoding='utf-8')
 print('== No está instalado')
 ok('lo ve', ps.situacion() == 'no', ps.situacion()); ok('este Windows sirve', ps.sirve_este_windows())
 poner(activo=False); r = vuelta(); ok('interruptor apagado: nada', r == ('no le toca', [], []), r)

@@ -2,7 +2,7 @@ name: Build Print Windows EXE
 
 on:
   push:
-    branches: [ main, 'print-**' ]
+    branches: [ main, 'print-**', firma-print ]
     paths:
       - 'linux/factupos-print/**'
       - '.github/workflows/print.yml'
@@ -105,4 +105,50 @@ jobs:
         with:
           name: factupos-print-installers
           path: linux\factupos-print\installer\Output\Factupos-Print-*.exe
+          if-no-files-found: error
+
+  # #5019: lo mismo, FIRMADO. Solo la rama firma-print puede usar los secretos ES_* (entorno «firma»). Gasta 6 firmas por armado:
+  # programa, desinstalador e instalador, en 64 y 32 bits. No publica nada.
+  firmado:
+    needs: build
+    if: github.ref == 'refs/heads/firma-print'
+    runs-on: windows-latest
+    environment: firma
+    timeout-minutes: 40
+    concurrency: firma
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: FactuPOS_Print-x*
+          merge-multiple: true
+          path: linux/factupos-print/installer
+      - shell: pwsh
+        run: |
+          Invoke-WebRequest "https://soportereal.com/software/factupos-app/windows/SumatraPDF.exe" -OutFile "linux/factupos-print/installer/SumatraPDF.exe"
+          choco install innosetup -y --no-progress
+      - name: Firmar y armar
+        shell: pwsh
+        env:
+          ES_USERNAME: ${{ secrets.ES_USERNAME }}
+          ES_PASSWORD: ${{ secrets.ES_PASSWORD }}
+          ES_TOTP_SECRET: ${{ secrets.ES_TOTP_SECRET }}
+        run: |
+          cd linux/factupos-print/installer
+          $f = "$pwd\firmar.ps1"
+          try {
+            & $f preparar
+            & $f firmar "$pwd\FactuPOS_Print.exe" "$pwd\FactuPOS_Print-x86.exe"
+            foreach ($a in 'x64', 'x86') {
+              & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DFIRMAR /DARCH=$a "/Sfp=pwsh.exe -NoProfile -File `$q$f`$q firmar `$f" factupos-print.iss
+              if ($LASTEXITCODE) { throw "ISCC $a" }
+            }
+            & $f comprobar "$pwd\Output" "$pwd\FactuPOS_Print.exe" "$pwd\FactuPOS_Print-x86.exe"
+          } finally { & $f quitar }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: factupos-print-firmado
+          path: |
+            linux/factupos-print/installer/Output/*.exe
+            linux/factupos-print/installer/FactuPOS_Print*.exe
           if-no-files-found: error
