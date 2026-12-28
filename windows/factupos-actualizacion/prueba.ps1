@@ -45,7 +45,7 @@ function Variante([string]$nombre, [string]$ver, $cert, [string[]]$sql = @()) {
     $b.GetType().InvokeMember('Commit', 'InvokeMethod', $null, $b, $null) | Out-Null
     foreach ($o in $v, $r, $b, $i) { [Runtime.InteropServices.Marshal]::ReleaseComObject($o) | Out-Null }
     [GC]::Collect(); [GC]::WaitForPendingFinalizers()
-    if ($cert) { & $st sign /q /fd sha256 /sha1 $cert.Thumbprint $f; if ($LASTEXITCODE) { throw "signtool $nombre" } }
+    if ($cert) { & $st sign /q /fd sha256 /sha1 $cert.Thumbprint $f | Out-Null; if ($LASTEXITCODE) { throw "signtool $nombre" } }
     $f
 }
 function Publicar([string]$msi, [string]$ver, $cambia = @{}) {
