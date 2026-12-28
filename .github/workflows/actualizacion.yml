@@ -1,0 +1,30 @@
+# FactuPOS Actualización (#5019): compila y prueba con certificados de mentira. No firma de verdad ni publica nada.
+name: Probar FactuPOS Actualización
+on:
+  push:
+    branches: [ 'actualizador-**' ]
+    paths: [ 'windows/factupos-actualizacion/**', '.github/workflows/actualizacion.yml' ]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probar:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        parte: [ actualiza, rechaza ]
+    steps:
+      - uses: actions/checkout@v4
+      # csc viene con Windows: un solo .exe que corre igual en 32 y 64 bits, sin nada que instalar en el equipo
+      - name: Compilar
+        shell: pwsh
+        run: |
+          $n = "$env:windir\Microsoft.NET\Framework64\v4.0.30319"
+          & "$n\csc.exe" /nologo /codepage:65001 /target:winexe /platform:anycpu /optimize+ /out:FactuPOS-Actualizacion.exe /r:System.Management.dll /r:System.ServiceProcess.dll /r:System.Web.Extensions.dll /r:System.Core.dll windows\factupos-actualizacion\Actualizacion.cs
+          if ($LASTEXITCODE) { throw 'csc' }
+      - name: Probar
+        shell: pwsh
+        timeout-minutes: 20
+        run: windows/factupos-actualizacion/prueba.ps1 ${{ matrix.parte }} "$pwd\FactuPOS-Actualizacion.exe"
