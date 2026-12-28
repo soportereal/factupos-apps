@@ -152,3 +152,20 @@ jobs:
             linux/factupos-print/installer/Output/*.exe
             linux/factupos-print/installer/FactuPOS_Print*.exe
           if-no-files-found: error
+
+  probar-firmado:
+    needs: firmado
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [ x64, x86 ]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: factupos-print-firmado
+          path: firmado
+      - shell: pwsh
+        run: linux/factupos-print/pruebas/prueba_firmado.ps1 ${{ matrix.arch }} "$pwd\firmado"
