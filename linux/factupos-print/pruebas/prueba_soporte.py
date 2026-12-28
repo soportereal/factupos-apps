@@ -6,11 +6,11 @@ import print_soporte as ps
 
 W = os.environ['SUMA']; WEB = os.path.join(W, 'web'); D = os.path.join(W, 'datos'); os.makedirs(D, exist_ok=True)
 EXE = os.path.join(r'C:\Program Files', ps.APP, ps.APP + '.exe')
-fallas, notas, avisos, cuenta = [], [], [], [0]
+fallas, notas, detalles, avisos, cuenta = [], [], [], [], [0]
 
 
 def ok(n, bien, extra=''):
-    print(('OK   ' if bien else 'MAL  ') + n, '' if bien else extra, flush=True)
+    print(('OK   ' if bien else 'MAL  ') + n, '' if bien else (extra, detalles), flush=True)
     if not bien:
         fallas.append(n)
 
@@ -22,7 +22,7 @@ ps.MANIFIESTO, ps.INSTALADOR = 'http://127.0.0.1:8098/m.json', 'http://127.0.0.1
 ps.QUIETO = 2
 root = tk.Tk(); root.withdraw()
 ocupado = [False]
-app = ps.Soporte(root, D, lambda: 'equipo-1', lambda: ocupado[0], lambda: cuenta[0], lambda m, d: notas.append(m), logging.getLogger(), lambda: avisos.append(1))
+app = ps.Soporte(root, D, lambda: 'equipo-1', lambda: ocupado[0], lambda: cuenta[0], lambda m, d: (notas.append(m), detalles.append(d)), logging.getLogger(), lambda: avisos.append(1))
 
 
 def poner(msi='bueno', version='1.5.3', huella=None, **p):
@@ -35,7 +35,7 @@ def vuelta(contesta=None, olvida=True, mientras=None):
     """Una revisión, con la ventana de verdad. contesta: 'si' | 'no' | 'x' → (resultado, ¿salió la ventanita?, lo anotado)"""
     if olvida and os.path.exists(app.archivo):
         os.remove(app.archivo)
-    notas.clear(); r = []; vista = [False]; textos = []
+    notas.clear(); detalles.clear(); r = []; vista = [False]; textos = []
     ventana = [None]
     original = ps.Ventanita
     class V(original):
@@ -94,9 +94,10 @@ ok('dice que no: no instala y queda anotado', r[0] == 'rechazo' and r[2] == ['re
 r = vuelta(olvida=False); ok('no vuelve a preguntar', r == ('esperando', [], []), r)
 ok('por 30 días', 29.9 < (json.load(open(app.archivo))['hasta'] - time.time()) / 86400 < 30.1)
 r = vuelta('x'); ok('cerrarla es que no', r[0] == 'rechazo', r)
-for nombre, k in (('huella distinta', dict(huella='0' * 64)), ('firmado por otro', dict(msi='ajeno')), ('alterado', dict(msi='alterado'))):
+for nombre, k, porque in (('huella distinta', dict(huella='0' * 64), 'la huella no coincide'), ('firmado por otro', dict(msi='ajeno'), '(Otra Empresa)'), ('alterado', dict(msi='alterado'), 'firma HashMismatch')):
     poner(**k); r = vuelta('si')
     ok(nombre + ': no instala y lo dice', r[0] == 'no_se_instalo' and r[2] == ['acepto', 'no_se_instalo'] and 'sigue funcionando' in r[1][-1] and ps.situacion() == 'no', r)
+    ok('    y por ese motivo', porque in detalles[-1])
 poner(); os.remove(os.path.join(WEB, 'i.msi')); r = vuelta('si'); ok('no se puede descargar: lo dice', r[0] == 'no_se_instalo' and ps.situacion() == 'no', r)
 real = subprocess.run
 class C: returncode = 1602
@@ -119,6 +120,8 @@ ok('mientras instala el archivo está trabado', bool(cambio) and set(cambio) == 
 ico = [f for c in (r'C:\Users\Public\Desktop', os.path.join(os.environ['USERPROFILE'], 'Desktop')) for f in os.listdir(c) if 'soporte' in f.lower()]
 ok('deja el ícono en el escritorio', bool(ico), ico); print('    ícono:', ico)
 ok('no deja archivos sueltos', not glob.glob(os.path.join(os.environ['TEMP'], 'fp-soporte-*')))
+if fallas:
+    sys.exit('FALLARON: ' + ', '.join(fallas))
 time.sleep(12); uno = ident(); ok('contesta su ID', 6 <= len(uno) <= 12, len(uno))
 r = vuelta(olvida=False); ok('la misma versión no se repite', r == ('hecha', [], []), r)
 

@@ -89,13 +89,15 @@ def en_sesion():
 
 
 def firmado_por(ruta):
-    """Titular de la firma, o '' si no es válida."""
+    """Titular de la firma si es válida; si no, por qué no."""
     orden = ("$ErrorActionPreference='Stop'; $s = Get-AuthenticodeSignature -LiteralPath $env:FP_MSI; if ($s.Status -eq 'Valid') "
-             "{ [Console]::OutputEncoding = [Text.Encoding]::UTF8; $s.SignerCertificate.GetNameInfo('SimpleName', $false) }")
+             "{ $s.SignerCertificate.GetNameInfo('SimpleName', $false) } else { 'firma ' + $s.Status }")
     ps = os.path.join(os.environ.get('SystemRoot', 'C:\\Windows'), 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
-    r = subprocess.run([ps, '-NoProfile', '-NonInteractive', '-Command', orden], env=dict(os.environ, FP_MSI=ruta), stdin=subprocess.DEVNULL,
-                       stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=120, creationflags=SIN_VENTANA)
-    return r.stdout.decode('utf-8', 'replace').strip()
+    # Sin PSModulePath: si viene de un PowerShell 7, este no puede cargar sus propios módulos y nada saldría firmado
+    env = dict({k: v for k, v in os.environ.items() if k.upper() != 'PSMODULEPATH'}, FP_MSI=ruta)
+    r = subprocess.run([ps, '-NoProfile', '-NonInteractive', '-Command', orden], env=env, stdin=subprocess.DEVNULL,
+                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120, creationflags=SIN_VENTANA)
+    return r.stdout.decode('utf-8', 'replace').strip() or 'no se pudo revisar: ' + r.stderr.decode('utf-8', 'replace').strip()[:200]
 
 
 def bajar_e_instalar(huella):
@@ -126,7 +128,7 @@ def bajar_e_instalar(huella):
                 raise Parar('la huella no coincide')
             quien = firmado_por(f)
             if quien != FIRMANTE:
-                raise Parar('no lleva la firma de Soporte Real (%s)' % (quien or 'sin firma válida'))
+                raise Parar('no lleva la firma de Soporte Real (%s)' % quien)
             msi = os.path.join(os.environ.get('SystemRoot', 'C:\\Windows'), 'System32', 'msiexec.exe')
             return subprocess.run([msi, '/i', f, '/passive', '/norestart'], stdin=subprocess.DEVNULL, timeout=1800).returncode
         finally:
