@@ -33,7 +33,11 @@ function Variante([string]$nombre, [string]$ver, $cert, [string[]]$sql = @()) {
     $f = "$W\$nombre.msi"; Copy-Item "$W\base.msi" $f
     $i = New-Object -ComObject WindowsInstaller.Installer
     $b = $i.GetType().InvokeMember('OpenDatabase', 'InvokeMethod', $null, $i, @($f, 1))
-    $todo = @("UPDATE ``Property`` SET ``Value``='$ver' WHERE ``Property``='ProductVersion'", "UPDATE ``Property`` SET ``Value``='$([guid]::NewGuid().ToString('B').ToUpper())' WHERE ``Property``='ProductCode'") + $sql
+    $todo = @("UPDATE ``Property`` SET ``Value``='$ver' WHERE ``Property``='ProductVersion'", "UPDATE ``Property`` SET ``Value``='$([guid]::NewGuid().ToString('B').ToUpper())' WHERE ``Property``='ProductCode'",
+        # qué versiones reemplaza: sin esto Windows cree que la instalada es más nueva y no instala (1603)
+        'DELETE FROM `Upgrade`',
+        "INSERT INTO ``Upgrade`` (``UpgradeCode``,``VersionMax``,``Language``,``Attributes``,``ActionProperty``) VALUES ('{EBFE931D-BD04-5DEA-8FC3-8C5744109052}','$ver','1033',513,'WIX_UPGRADE_DETECTED')",
+        "INSERT INTO ``Upgrade`` (``UpgradeCode``,``VersionMin``,``Language``,``Attributes``,``ActionProperty``) VALUES ('{EBFE931D-BD04-5DEA-8FC3-8C5744109052}','$ver','1033',2,'WIX_DOWNGRADE_DETECTED')") + $sql
     foreach ($q in $todo) {
         $v = $b.GetType().InvokeMember('OpenView', 'InvokeMethod', $null, $b, @($q))
         $v.GetType().InvokeMember('Execute', 'InvokeMethod', $null, $v, $null) | Out-Null
