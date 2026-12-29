@@ -960,6 +960,8 @@ public class PrinterProfilesActivity extends AppCompatActivity {
             .setNegativeButton("Cancelar", null)
             .create();
 
+        final String colaAntes = PrinterProfile.normalizeQueue(p.queueCode);
+        final String empresaAntes = p.empresa != null ? p.empresa.trim().toLowerCase() : "";
         dlg.setOnShowListener(d -> dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             p.nombre  = inNombre.getText().toString().trim();
             p.queueCode = inCola.getText().toString().trim();
@@ -1008,16 +1010,50 @@ public class PrinterProfilesActivity extends AppCompatActivity {
                 return;
             }
 
-            store.save(p);
-            notificarCambioPerfiles();
-            redibujar();
-            dlg.dismiss();
-            Toast.makeText(PrinterProfilesActivity.this,
-                "Guardada: " + p.getDisplayName() + " (cola " + p.queueCode + ")",
-                Toast.LENGTH_SHORT).show();
+            Runnable guardar = () -> {
+                store.save(p);
+                notificarCambioPerfiles();
+                redibujar();
+                dlg.dismiss();
+                Toast.makeText(PrinterProfilesActivity.this,
+                    "Guardada: " + p.getDisplayName() + " (cola " + p.queueCode + ")",
+                    Toast.LENGTH_SHORT).show();
+            };
+            String cola = PrinterProfile.normalizeQueue(p.queueCode), empresa = p.empresa.toLowerCase();
+            if (empresa.isEmpty() || (cola.equals(colaAntes) && empresa.equals(empresaAntes))) guardar.run();
+            else revisarCola(dlg, cola, empresa, guardar);
         }));
 
         dlg.show();
+    }
+
+    /** Una empresa no puede tener la misma cola en dos equipos: los trabajos salen en uno solo (#5045). */
+    private void revisarCola(AlertDialog dlg, String cola, String empresa, Runnable guardar) {
+        final android.widget.Button boton = dlg.getButton(AlertDialog.BUTTON_POSITIVE);
+        boton.setEnabled(false);
+        new Thread(() -> {
+            PrintQueueClient qc = PrintService.getStaticQueueClient();
+            final String[] r = qc != null ? qc.colaOcupada(cola, empresa) : null;
+            runOnUiThread(() -> {
+                if (isFinishing() || !dlg.isShowing()) return;
+                boton.setEnabled(true);
+                if (r != null && r[0].isEmpty() && r[1].isEmpty()) { guardar.run(); return; }
+                AlertDialog.Builder b = new AlertDialog.Builder(this);
+                if (r != null && !r[0].isEmpty()) {
+                    b.setTitle("Esta impresora ya existe en otro equipo")
+                        .setMessage("La cola " + cola + " de " + empresa + " está en uso en " + r[0]
+                            + ". Use otro número, o quítela primero en ese equipo.")
+                        .setPositiveButton("Entendido", null).show();
+                    return;
+                }
+                b.setMessage((r == null ? "No se pudo revisar si otro equipo ya usa esta impresora."
+                        : "La cola " + cola + " de " + empresa + " también está en " + r[1] + ", que ahora no está conectado."
+                            + " Si ese equipo se vuelve a usar, los documentos saldrán en uno solo de los dos.")
+                        + "\n\n¿Guardar igual?")
+                    .setPositiveButton("Guardar", (x, y) -> guardar.run())
+                    .setNegativeButton("Cancelar", null).show();
+            });
+        }).start();
     }
 
     /**

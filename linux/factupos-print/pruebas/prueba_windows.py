@@ -82,6 +82,8 @@ async def cola(ws, *_):
         m = json.loads(m)
         if m.get('action') == 'equipo_estado':
             remoto['estado'] = m['impresoras']
+        elif m.get('action') == 'cola_ocupada':
+            await ws.send(json.dumps({'ok': True, 'action': 'cola_ocupada', 'en_uso': 'OTRA-PC' if m['cola'] == '399' else '', 'apagado': ''}))
         elif m.get('action') == 'equipo_respuesta':
             remoto['resp'][m['id']] = m
         elif m.get('action') in ('register', 'subscribe'):
@@ -157,6 +159,7 @@ l = pedir('listar')
 ok('lista las instaladas', any(i['nombre'] == 'Caja ñ' and i['estado'] == 'lista' for i in l.get('instaladas', [])), (l, x.stderr))
 b = {'huella': l.get('huella'), 'indice': 0, 'cola': '305', 'empresa': 'prueba', 'impresora': 'Caja ñ', 'modo': 'raw', 'corte': True}
 ok('una que no está instalada no', 'no está instalada' in pedir('poner', dict(b, impresora=r'C:\Windows\notepad.exe')).get('error', ''))
+ok('una cola que otro equipo atiende no', 'ya existe en otro equipo: OTRA-PC' in pedir('poner', dict(b, cola='399')).get('error', ''))
 y = pedir('poner', b)
 ok('la cambia', y.get('ok') and imp()[0]['windowsPrinter'] == 'Caja ñ' and imp()[0]['queueCode'] == '305', y)
 ok('y se reconecta con la cola nueva', esperar(lambda: remoto['reg'].get('queues') == [{'code': '305', 'empresa': 'prueba'}], 20), remoto['reg'])

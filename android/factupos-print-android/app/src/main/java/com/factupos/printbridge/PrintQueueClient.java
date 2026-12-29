@@ -339,6 +339,30 @@ public class PrintQueueClient {
         }
     }
 
+    /** La respuesta que espera colaOcupada(). */
+    private volatile java.util.concurrent.ArrayBlockingQueue<JSONObject> consulta;
+
+    /**
+     * ¿Otro equipo ya atiende esa cola de esa empresa? (#5045) → {en_uso, apagado} con el nombre del equipo o "";
+     * null si no se pudo preguntar. Espera hasta 4 s: no llamar desde el hilo de la pantalla.
+     */
+    public String[] colaOcupada(String cola, String empresa) {
+        if (!isConnected()) return null;
+        java.util.concurrent.ArrayBlockingQueue<JSONObject> c = new java.util.concurrent.ArrayBlockingQueue<>(1);
+        consulta = c;
+        try {
+            enviar(new JSONObject().put("action", "cola_ocupada").put("cola", cola).put("empresa", empresa)
+                .put("clientId", getClientId()).toString());
+            JSONObject r = c.poll(4, java.util.concurrent.TimeUnit.SECONDS);
+            return r != null && r.optBoolean("ok") ? new String[]{r.optString("en_uso"), r.optString("apagado")} : null;
+        } catch (Exception e) {
+            Log.w(TAG, "No se pudo preguntar por la cola: " + e.getMessage());
+            return null;
+        } finally {
+            consulta = null;
+        }
+    }
+
     private void enviar(String texto) {
         WebSocketClient c = ws;
         if (c == null || !c.isOpen()) return;
@@ -367,6 +391,11 @@ public class PrintQueueClient {
                 estado = "Registrado";
                 Log.i(TAG, "Registrado en la cola"
                     + (latest.isEmpty() ? "" : " (ultima version publicada: " + latest + ")"));
+                return;
+            }
+            java.util.concurrent.ArrayBlockingQueue<JSONObject> c = consulta;
+            if (c != null && ("cola_ocupada".equals(action) || msg.optString("error", "").contains("cola_ocupada"))) {
+                c.offer(msg);
                 return;
             }
             if ("ack_received".equals(action)) {

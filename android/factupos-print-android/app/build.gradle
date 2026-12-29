@@ -10,8 +10,8 @@ android {
         applicationId "com.factupos.printbridge"
         minSdk 21
         targetSdk 34
-        versionCode 61
-        versionName "3.9.11"
+        versionCode 62
+        versionName "3.9.12"
 
         // Fecha de compilación inyectada en BuildConfig
         buildConfigField "String", "BUILD_DATE", "\"${new Date().format('yyyy-MM-dd HH:mm')}\""
