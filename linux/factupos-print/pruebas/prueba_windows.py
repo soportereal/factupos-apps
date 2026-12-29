@@ -74,14 +74,32 @@ def limpio():
             pass
 
 
+remoto = {'ws': None, 'bucle': None, 'reg': {}, 'estado': None, 'resp': {}}
+
+
 async def cola(ws, *_):
     async for m in ws:
-        if json.loads(m).get('action') in ('register', 'subscribe'):
+        m = json.loads(m)
+        if m.get('action') == 'equipo_estado':
+            remoto['estado'] = m['impresoras']
+        elif m.get('action') == 'equipo_respuesta':
+            remoto['resp'][m['id']] = m
+        elif m.get('action') in ('register', 'subscribe'):
+            remoto.update(ws=ws, bucle=asyncio.get_running_loop(), reg=m)
             r = {'ok': True, 'action': 'registered', 'queues': ['301']}
             if anunciar['version']:
                 r.update(latestVersion=anunciar['version'], downloadUrl='http://127.0.0.1:8099/nuevo.exe')
                 anunciar['version'] = None
             await ws.send(json.dumps(r))
+
+
+def pedir(que, datos=None, n=[0]):
+    """#5045: lo mismo que manda el servidor de colas cuando soporte configura desde el panel."""
+    n[0] += 1
+    i = 'pedido-%d' % n[0]
+    asyncio.run_coroutine_threadsafe(remoto['ws'].send(json.dumps({'action': 'equipo_pedido', 'id': i, 'que': que, 'datos': datos or {}})), remoto['bucle'])
+    esperar(lambda: i in remoto['resp'], 16)
+    return remoto['resp'].get(i, {'ok': False, 'error': 'sin respuesta'})
 
 
 def servir_cola():
@@ -127,6 +145,27 @@ if accesos():
     os.rename(accesos()[0], os.path.join(esc[0], 'Impresora FactuPOS.lnk'))
     time.sleep(40)
     ok('renombrado con el programa abierto: no pone otro', len(accesos()) == 1, accesos())
+
+# 1c. configurar desde el panel (#5045), con una impresora de verdad que escribe en un archivo
+SAL = os.path.join(D, 'sal.bin')
+x = subprocess.run(['powershell', '-NoProfile', '-Command', f"Add-PrinterPort -Name '{SAL}'; Add-Printer -Name 'Caja ñ' -DriverName 'Microsoft Print To PDF' -PortName '{SAL}'"],
+                   capture_output=True, text=True)
+imp = lambda: leer('config.json').get('printers', [])
+ok('manda su identificador', len(remoto['reg'].get('equipoId', '')) > 8 and remoto['reg'].get('remoto') == 1, remoto['reg'])
+ok('informa qué impresora tiene', bool(remoto['estado']) and remoto['estado'][0]['impresora'] == 'Microsoft Print to PDF', remoto['estado'])
+l = pedir('listar')
+ok('lista las instaladas', any(i['nombre'] == 'Caja ñ' and i['estado'] == 'lista' for i in l.get('instaladas', [])), (l, x.stderr))
+b = {'huella': l.get('huella'), 'indice': 0, 'cola': '305', 'empresa': 'prueba', 'impresora': 'Caja ñ', 'modo': 'raw', 'corte': True}
+ok('una que no está instalada no', 'no está instalada' in pedir('poner', dict(b, impresora=r'C:\Windows\notepad.exe')).get('error', ''))
+y = pedir('poner', b)
+ok('la cambia', y.get('ok') and imp()[0]['windowsPrinter'] == 'Caja ñ' and imp()[0]['queueCode'] == '305', y)
+ok('y se reconecta con la cola nueva', esperar(lambda: remoto['reg'].get('queues') == [{'code': '305', 'empresa': 'prueba'}], 20), remoto['reg'])
+l = pedir('listar')
+y = pedir('probar', {'huella': l.get('huella'), 'indice': 0})
+ok('la prueba sale en la impresora', y.get('ok') and esperar(lambda: os.path.exists(SAL) and b'Prueba de Soporte' in open(SAL, 'rb').read(), 20), (y, os.listdir(D)))
+y = pedir('volver', {'huella': l.get('huella')})
+ok('vuelve a la anterior', y.get('ok') and imp()[0]['windowsPrinter'] == 'Microsoft Print to PDF' and imp()[0]['queueCode'] == '301', y)
+esperar(lambda: remoto['reg'].get('queues') == [{'code': '301', 'empresa': 'prueba'}], 20)
 
 # 2. una sola copia
 p1 = pid_vivo()
