@@ -48,6 +48,13 @@ jobs:
           pip install "websockets<13"
           python linux/factupos-print/pruebas/prueba_windows.py dist/FactuPOS_Print${{ matrix.suffix }}.exe
 
+      # #5019: que al actualizarse no quede sin programa ni sin abrir
+      - name: Probar el guion de actualización
+        if: always() && !cancelled()
+        shell: pwsh
+        timeout-minutes: 6
+        run: python linux/factupos-print/pruebas/prueba_actualizar.py
+
       # #5019: ofrecer FactuPOS Soporte, con el instalador publicado. También con Python de 32 bits: hay Print de 32 en Windows de 64
       - name: Probar la oferta de Soporte
         if: always() && !cancelled()
