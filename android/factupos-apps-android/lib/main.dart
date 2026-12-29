@@ -54,13 +54,14 @@ class _EstadoApps extends State<PantallaApps> with WidgetsBindingObserver {
   bool _es32 = false;
   final Map<String, String> _avance = {}; // id → «Bajando 40 %» mientras baja
   final Set<String> _abiertas = {}; // #4201: apps con el detalle abierto (toque en la fila)
+  String _codigo = ''; // #5046: «Código personal» guardado en este equipo
   bool get _ocupado => _avance.isNotEmpty;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _cargar();
+    _leerCodigo().whenComplete(_cargar);
   }
 
   @override
@@ -82,7 +83,7 @@ class _EstadoApps extends State<PantallaApps> with WidgetsBindingObserver {
     } catch (_) {}
     try {
       final r = await http
-          .get(Uri.parse(urlCatalogo), headers: {'User-Agent': agente})
+          .get(Uri.parse(urlCatalogo), headers: cabeceras(_codigo))
           .timeout(const Duration(seconds: 20));
       if (r.statusCode != 200) throw 'El servidor respondió ${r.statusCode}';
       final apps = leerCatalogo(r.body);
@@ -96,6 +97,47 @@ class _EstadoApps extends State<PantallaApps> with WidgetsBindingObserver {
             ? 'Sin internet: no se pudo traer la lista de aplicaciones. Revise la conexión y vuelva a intentar.'
             : 'No se pudo traer la lista de aplicaciones ($e).',
       );
+    }
+  }
+
+  Future<File> _archivoCodigo() async => File('${(await getApplicationSupportDirectory()).path}/codigo.txt');
+
+  Future<void> _leerCodigo() async {
+    try {
+      final f = await _archivoCodigo();
+      if (await f.exists()) _codigo = limpiarCodigo(await f.readAsString());
+    } catch (_) {}
+  }
+
+  /// #5046: pide el código, lo guarda y vuelve a traer la lista. Vacío = quitarlo.
+  Future<void> _pedirCodigo() async {
+    final campo = TextEditingController(text: _codigo);
+    final t = await showDialog<String>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Código personal'),
+        content: TextField(
+          controller: campo,
+          autofocus: true,
+          keyboardType: TextInputType.number,
+          decoration: const InputDecoration(helperText: 'Solo si se lo dieron. Déjelo vacío para quitarlo.'),
+          onSubmitted: (v) => Navigator.pop(c, v),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancelar')),
+          FilledButton(onPressed: () => Navigator.pop(c, campo.text), child: const Text('Guardar')),
+        ],
+      ),
+    );
+    if (t == null || !mounted) return;
+    final antes = _apps?.length ?? 0;
+    _codigo = limpiarCodigo(t);
+    try {
+      await (await _archivoCodigo()).writeAsString(_codigo);
+    } catch (_) {}
+    await _cargar();
+    if (mounted && _codigo.isNotEmpty && _error.isEmpty && (_apps?.length ?? 0) <= antes) {
+      _aviso('Con ese código no aparece nada nuevo. Revíselo.');
     }
   }
 
@@ -254,6 +296,15 @@ class _EstadoApps extends State<PantallaApps> with WidgetsBindingObserver {
                           ],
                         ),
                       ),
+                    if (apps != null)
+                      SliverToBoxAdapter(
+                        child: Center(
+                          child: TextButton(
+                            onPressed: _ocupado ? null : _pedirCodigo,
+                            child: const Text('Código personal', style: TextStyle(fontSize: 12, color: Marca.tintaSuave)),
+                          ),
+                        ),
+                      ),
                     const SliverToBoxAdapter(child: SizedBox(height: 24)),
                   ],
                 ),
@@ -330,6 +381,7 @@ class _EstadoApps extends State<PantallaApps> with WidgetsBindingObserver {
     'sms' => Icons.sms_outlined,
     'soporte' => Icons.support_agent,
     'brave' => Icons.public,
+    'tvale' => Icons.tv,
     _ => Icons.android,
   };
 

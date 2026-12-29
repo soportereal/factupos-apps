@@ -8,7 +8,13 @@ const urlCatalogo = 'https://soportereal.com/descarga/catalogo_android.php';
 
 /// Sin «Mozilla»: el servidor deja bajar los APK directo a las apps (a los navegadores les pide usuario de FactuPOS).
 const agente = 'FactuPOS-Apps-Android/$versionApp';
-const versionApp = '1.0.4';
+const versionApp = '1.0.5';
+
+/// #5046: con el «Código personal» el servidor agrega a la lista las apps personales; sin él, la lista es la de siempre.
+Map<String, String> cabeceras(String codigo) => {'User-Agent': agente, if (codigo.isNotEmpty) 'X-Codigo-Personal': codigo};
+
+/// Solo los números de lo que se escribió («1234 5678» → «12345678»).
+String limpiarCodigo(String t) => t.replaceAll(RegExp(r'\D'), '');
 
 class AppCat {
   final String id, nombre, desc, grupo, paquete, version, url, url32, fecha;
