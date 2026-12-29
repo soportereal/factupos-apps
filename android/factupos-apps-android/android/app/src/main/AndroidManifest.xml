@@ -3,6 +3,8 @@
     <!-- Instalar y desinstalar las apps de FactuPOS (Android siempre pide confirmar cada una). -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES"/>
+    <!-- Se actualiza sola, sin preguntar (Android 12 o más nuevo, #5050). -->
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION"/>
     <!-- Saber qué versión de cada app está instalada (Android 11+ esconde las demás apps sin esto). Se distribuye fuera de Play. -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"/>
     <!-- Android TV no tiene pantalla táctil (#5046). -->
@@ -39,6 +41,7 @@
         </activity>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
+        <receiver android:name=".Actualizar$Resultado" android:exported="false"/>
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.archivos"

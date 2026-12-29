@@ -55,6 +55,8 @@ class _EstadoApps extends State<PantallaApps> with WidgetsBindingObserver {
   final Map<String, String> _avance = {}; // id → «Bajando 40 %» mientras baja
   final Set<String> _abiertas = {}; // #4201: apps con el detalle abierto (toque en la fila)
   String _codigo = ''; // #5046: «Código personal» guardado en este equipo
+  DateTime _pedida = DateTime(2000); // cuándo se trajo la lista por última vez
+  bool _faltaPermiso = false; // para actualizarse sola
   bool get _ocupado => _avance.isNotEmpty;
 
   @override
@@ -70,14 +72,25 @@ class _EstadoApps extends State<PantallaApps> with WidgetsBindingObserver {
     super.dispose();
   }
 
-  /// Al volver del instalador (o de los ajustes) se vuelve a mirar qué quedó instalado.
+  /// Al volver a la app se vuelve a pedir la lista: si quedó de fondo, mostraba la vieja y no salían las apps nuevas
+  /// (#5050). Si se acaba de pedir (volvió del instalador), solo se mira qué quedó instalado.
   @override
   void didChangeAppLifecycleState(AppLifecycleState s) {
-    if (s == AppLifecycleState.resumed && _apps != null) _leerInstaladas();
+    if (s != AppLifecycleState.resumed) return;
+    if (_apps == null) {
+      if (_error.isNotEmpty) _cargar(); // la primera vez no había internet
+      return;
+    }
+    if (DateTime.now().difference(_pedida) > const Duration(seconds: 30)) {
+      _cargar(callado: true);
+    } else {
+      _leerInstaladas();
+    }
   }
 
-  Future<void> _cargar() async {
-    setState(() => _error = '');
+  /// [callado]: si no hay internet se deja la lista que estaba, sin poner el error encima.
+  Future<void> _cargar({bool callado = false}) async {
+    if (!callado) setState(() => _error = '');
     try {
       _es32 = await _canal.invokeMethod<bool>('es32') ?? false;
     } catch (_) {}
@@ -88,10 +101,18 @@ class _EstadoApps extends State<PantallaApps> with WidgetsBindingObserver {
       if (r.statusCode != 200) throw 'El servidor respondió ${r.statusCode}';
       final apps = leerCatalogo(r.body);
       if (!mounted) return;
-      setState(() => _apps = apps);
+      setState(() {
+        _apps = apps;
+        _error = '';
+      });
+      _pedida = DateTime.now();
       await _leerInstaladas();
     } catch (e) {
       if (!mounted) return;
+      if (callado) {
+        await _leerInstaladas();
+        return;
+      }
       setState(
         () => _error = e is SocketException || e is TimeoutException
             ? 'Sin internet: no se pudo traer la lista de aplicaciones. Revise la conexión y vuelva a intentar.'
@@ -144,6 +165,10 @@ class _EstadoApps extends State<PantallaApps> with WidgetsBindingObserver {
   Future<void> _leerInstaladas() async {
     final apps = _apps ?? const [];
     try {
+      final falta = await _canal.invokeMethod<bool>('faltaPermiso') ?? false;
+      if (mounted && falta != _faltaPermiso) setState(() => _faltaPermiso = falta);
+    } catch (_) {}
+    try {
       final r = await _canal.invokeMapMethod<String, dynamic>('instalados', {
         'paquetes': [for (final a in apps) a.paquete],
       });
@@ -158,6 +183,9 @@ class _EstadoApps extends State<PantallaApps> with WidgetsBindingObserver {
               ),
         },
       );
+      for (final a in apps) {
+        if (a.id == 'apps') _canal.invokeMethod('nueva', a.versionCode).ignore(); // la baja y se instala al salir
+      }
     } catch (_) {}
   }
 
@@ -165,8 +193,12 @@ class _EstadoApps extends State<PantallaApps> with WidgetsBindingObserver {
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(content: Text(t), duration: const Duration(seconds: 6)));
 
+  /// Mientras baja una app, esta no se actualiza sola: Android la cerraría a media descarga.
+  void _avisarOcupada() => _canal.invokeMethod('ocupada', _ocupado).ignore();
+
   Future<void> _instalar(AppCat a) async {
     setState(() => _avance[a.id] = 'Bajando…');
+    _avisarOcupada();
     final cliente = http.Client();
     try {
       final dir = Directory('${(await getTemporaryDirectory()).path}/descargas');
@@ -207,6 +239,7 @@ class _EstadoApps extends State<PantallaApps> with WidgetsBindingObserver {
     } finally {
       cliente.close();
       if (mounted) setState(() => _avance.remove(a.id));
+      _avisarOcupada();
     }
   }
 
@@ -274,6 +307,20 @@ class _EstadoApps extends State<PantallaApps> with WidgetsBindingObserver {
       body: Column(
         children: [
           _cabecera(pendientes),
+          if (_faltaPermiso)
+            Material(
+              color: const Color(0xFFFACC15),
+              child: InkWell(
+                onTap: () => _canal.invokeMethod('pedirPermiso').ignore(),
+                child: const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 10),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: Text('Permitir que se actualice sola', textAlign: TextAlign.center, style: TextStyle(fontSize: 14)),
+                  ),
+                ),
+              ),
+            ),
           Expanded(
             child: MediaQuery.removePadding(
               context: context,

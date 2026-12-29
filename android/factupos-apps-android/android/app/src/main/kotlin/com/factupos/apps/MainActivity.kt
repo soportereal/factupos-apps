@@ -19,8 +19,24 @@ import java.io.File
  *  - instalar(ruta, paquete) → abre el INSTALADOR de Android (el usuario confirma ahí). Antes compara la firma del APK con
  *                              la de la app instalada: si no coincide, Android diría «App no instalada» sin explicar nada.
  *  - abrir(paquete) · desinstalar(paquete) · es32()
+ *  - nueva(versionCode) · ocupada(sí/no) · faltaPermiso() · pedirPermiso() → para actualizarse sola (Actualizar.java, #5050)
  */
 class MainActivity : FlutterActivity() {
+
+    private var ocupada = false        // Dart está bajando una app
+    private var salidaPropia = false   // se abrió el instalador, un permiso o «desinstalar»: no es que se fue
+
+    override fun onResume() {
+        super.onResume()
+        salidaPropia = false
+    }
+
+    /** Al salir se instala la versión nueva de esta misma app, si ya bajó (#5050). */
+    override fun onStop() {
+        super.onStop()
+        if (!ocupada && !salidaPropia && Actualizar.sinPreguntar(this)) Actualizar.instalar(this)
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "factupos_apps/android")
@@ -45,6 +61,7 @@ class MainActivity : FlutterActivity() {
                             }
                         }
                         "desinstalar" -> {
+                            salidaPropia = true
                             @Suppress("DEPRECATION")
                             startActivity(
                                 Intent(Intent.ACTION_DELETE, Uri.parse("package:" + (call.argument<String>("paquete") ?: "")))
@@ -52,6 +69,11 @@ class MainActivity : FlutterActivity() {
                             )
                             result.success(true)
                         }
+                        "nueva" -> { Actualizar.revisar(this, (call.arguments as? Number)?.toLong() ?: 0L); result.success(true) }
+                        "ocupada" -> { ocupada = call.arguments == true; result.success(true) }
+                        // ¿Falta el permiso para actualizarse sola? (antes de Android 12 no serviría: siempre pregunta)
+                        "faltaPermiso" -> result.success(Build.VERSION.SDK_INT >= 31 && !Actualizar.puedeInstalar(this))
+                        "pedirPermiso" -> { salidaPropia = true; startActivity(Actualizar.pantallaPermiso(this)); result.success(true) }
                         "es32" -> result.success(Build.SUPPORTED_64_BIT_ABIS.isEmpty())
                         else -> result.notImplemented()
                     }
@@ -84,6 +106,7 @@ class MainActivity : FlutterActivity() {
         // Solo archivos de la caché de ESTA app (lo que bajó Dart), nada de afuera.
         if (!apk.exists() || !apk.canonicalPath.startsWith(cacheDir.canonicalPath)) return "ruta"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+            salidaPropia = true
             startActivity(
                 Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -99,6 +122,7 @@ class MainActivity : FlutterActivity() {
             val nueva = firmas(packageManager.getPackageArchiveInfo(apk.path, fl))
             if (nueva.isNotEmpty() && instalada.intersect(nueva).isEmpty()) return "firma"
         }
+        salidaPropia = true
         val uri = FileProvider.getUriForFile(this, "$packageName.archivos", apk)
         startActivity(
             Intent(Intent.ACTION_VIEW)

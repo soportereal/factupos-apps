@@ -14,6 +14,8 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    buildFeatures { buildConfig = true }
+
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "com.factupos.apps"
@@ -27,6 +29,8 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        // De dónde se entera de que hay versión nueva (Actualizar.java). En pruebas: CATALOGO_PRUEBA.
+        buildConfigField("String", "CATALOGO", "\"${System.getenv("CATALOGO_PRUEBA") ?: "https://soportereal.com/descarga/catalogo_android.php"}\"")
     }
 
     // La keystore de la CASA (la misma de FactuPOS Print y FactuSuper) llega por variables de entorno (secrets de GitHub en el CI).

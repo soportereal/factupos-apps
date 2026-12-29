@@ -4,11 +4,14 @@ library;
 
 import 'dart:convert';
 
-const urlCatalogo = 'https://soportereal.com/descarga/catalogo_android.php';
+const urlCatalogo = String.fromEnvironment(
+  'CATALOGO', // solo para pruebas
+  defaultValue: 'https://soportereal.com/descarga/catalogo_android.php',
+);
 
 /// Sin «Mozilla»: el servidor deja bajar los APK directo a las apps (a los navegadores les pide usuario de FactuPOS).
 const agente = 'FactuPOS-Apps-Android/$versionApp';
-const versionApp = '1.0.5';
+const versionApp = '1.0.6';
 
 /// #5046: con el «Código personal» el servidor agrega a la lista las apps personales; sin él, la lista es la de siempre.
 Map<String, String> cabeceras(String codigo) => {'User-Agent': agente, if (codigo.isNotEmpty) 'X-Codigo-Personal': codigo};
@@ -66,7 +69,7 @@ Estado estadoDe(AppCat a, Instalada? i) {
 }
 
 /// Orden de los grupos en pantalla (lo que no esté acá va al final, en el orden en que llegó).
-const ordenGrupos = ['', 'Facturación', 'Impresión', 'Bancos', 'Soporte', 'Otras apps'];
+const ordenGrupos = ['', 'Facturación', 'Ventas', 'Impresión', 'Bancos', 'Soporte', 'Otras apps'];
 
 List<AppCat> leerCatalogo(String cuerpo) {
   final j = jsonDecode(cuerpo);
