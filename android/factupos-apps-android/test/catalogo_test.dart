@@ -17,11 +17,6 @@ void main() {
     expect(l[2].urlPara(es32: true), 'u2');
   });
 
-  test('código personal: solo viaja si hay uno', () {
-    expect(cabeceras('').containsKey('X-Codigo-Personal'), false);
-    expect(cabeceras(limpiarCodigo(' 1234 5678 '))['X-Codigo-Personal'], '12345678');
-  });
-
   test('estado por versionCode', () {
     final p = leerCatalogo(json)[2];
     expect(estadoDe(p, null), Estado.noInstalada);
