@@ -78,6 +78,12 @@ def ident():
 
 
 sys.stdout.reconfigure(encoding='utf-8')
+def como_vieja():
+    """El publicado ya trae el actualizador: sin él queda como las versiones de antes."""
+    subprocess.run(['schtasks', '/End', '/TN', 'FactuPOS Actualizacion'], capture_output=True); subprocess.run(['schtasks', '/Delete', '/F', '/TN', 'FactuPOS Actualizacion'], capture_output=True)
+    subprocess.run(['taskkill', '/F', '/IM', 'FactuPOS-Actualizacion.exe'], capture_output=True); time.sleep(1); shutil.rmtree(r'C:\Program Files\FactuPOS Actualizacion', ignore_errors=True)
+
+
 print('== No está instalado')
 ok('lo ve', ps.situacion() == 'no', ps.situacion()); ok('este Windows sirve', ps.sirve_este_windows())
 # Uno viejo, esté donde esté: 32 bits, otra carpeta, otro nombre, solo el servicio
@@ -138,8 +144,8 @@ def meter():
             except OSError:
                 cambio.append('trabado')
 r = vuelta('si', mientras=meter)
-ok('acepta: se instala el firmado de verdad', r[0] == 'instalado' and r[2] == ['acepto', 'instalado'] and ps.situacion() == 'viejo', r)
-ok('y avisa que quedó', 'quedó instalado' in r[1][-1] and avisos == [1], r)
+ok('acepta: se instala el firmado de verdad', r[0] == 'instalado' and r[2] == ['acepto', 'instalado'] and ps.situacion() in ('viejo', 'nuevo'), r)
+ok('y avisa que quedó', 'quedó instalado' in r[1][-1] and avisos == [1], r); como_vieja()
 ok('mientras instala el archivo está trabado', bool(cambio) and set(cambio) == {'trabado'}, set(cambio))
 ico = [f for c in (r'C:\Users\Public\Desktop', os.path.join(os.environ['USERPROFILE'], 'Desktop')) for f in os.listdir(c) if 'soporte' in f.lower()]
 ok('deja el ícono en el escritorio', bool(ico), ico); print('    ícono:', ico)
@@ -166,8 +172,8 @@ r = vuelta(); ok('la actualiza sin ventanita', r[0] == 'actualizado' and r[1] ==
 time.sleep(12); ok('conserva el ID', ident() == uno)
 # El instalador de hoy todavía no quita el viejo: Print lo tiene que decir
 ps.COMPROBAR = 3; c = os.path.join(X86, 'Soporte Remoto SRL'); finge('Soporte Remoto SRL', c)
-r = vuelta(); ok('si quedan dos, lo anota', r[0] == 'actualizado' and 'quedaron_dos' in r[2] and 'cambio_id' not in r[2], r); shutil.rmtree(c)
-json.dump({'antes': '111222333'}, open(app.archivo, 'w')); r = vuelta(olvida=False); ok('si cambió el ID, lo anota aunque se haya cerrado a mitad', 'cambio_id' in r[2], r)
+como_vieja(); r = vuelta(); ok('si quedan dos, lo anota', r[0] == 'actualizado' and 'quedaron_dos' in r[2] and 'cambio_id' not in r[2], r); shutil.rmtree(c)
+como_vieja(); json.dump({'antes': '111222333'}, open(app.archivo, 'w')); r = vuelta(olvida=False); ok('si cambió el ID, lo anota aunque se haya cerrado a mitad', 'cambio_id' in r[2], r)
 print('== Ya está la nueva')
 os.makedirs(r'C:\Program Files\FactuPOS Actualizacion', exist_ok=True); open(r'C:\Program Files\FactuPOS Actualizacion\FactuPOS-Actualizacion.exe', 'w').close()
 r = vuelta(); ok('no hace nada', r == ('nuevo', [], []), r)

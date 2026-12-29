@@ -53,7 +53,11 @@ def caso(cual, guion, problema):
     h = {'nuevo_tomado': nuevo, 'viejo_tomado': exe}.get(problema)
     h = tomar(os.path.join(d, h)) if h else None
     bat = os.path.join(d, 'updater.bat'); open(bat, 'w', encoding='ascii').write(guion(exe, nuevo))
-    subprocess.Popen(['cmd.exe', '/c', bat], cwd=d, creationflags=0x00000008, close_fds=True)
+    if cual == '470':
+        subprocess.Popen(['cmd.exe', '/c', bat], cwd=d, creationflags=0x00000008, close_fds=True)
+    else:                                        # igual que la app
+        subprocess.Popen(['cmd.exe', '/c', bat], cwd=d, creationflags=0x08000000, close_fds=True,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     if h:
         time.sleep(30); h.Close()
     fin = time.time() + 100; abrio = ''

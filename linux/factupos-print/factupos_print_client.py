@@ -3486,7 +3486,8 @@ class PrintQueueClient:
             subprocess.Popen(
                 ['cmd.exe', '/c', bat_path],
                 cwd=APP_DIR,
-                creationflags=0x00000008,  # DETACHED_PROCESS
+                creationflags=0x08000000,  # CREATE_NO_WINDOW: con DETACHED_PROCESS las tuberías del .bat se traban
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                 close_fds=True,
             )
 
