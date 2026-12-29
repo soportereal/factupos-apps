@@ -148,7 +148,7 @@ if accesos():
 
 # 1c. configurar desde el panel (#5045), con una impresora de verdad que escribe en un archivo
 SAL = os.path.join(D, 'sal.bin')
-x = subprocess.run(['powershell', '-NoProfile', '-Command', f"Add-PrinterPort -Name '{SAL}'; Add-Printer -Name 'Caja ñ' -DriverName 'Microsoft Print To PDF' -PortName '{SAL}'"],
+x = subprocess.run(['powershell', '-NoProfile', '-Command', f"Add-PrinterPort -Name '{SAL}'; Add-PrinterDriver -Name 'Generic / Text Only'; Add-Printer -Name 'Caja ñ' -DriverName 'Generic / Text Only' -PortName '{SAL}'"],
                    capture_output=True, text=True)
 imp = lambda: leer('config.json').get('printers', [])
 ok('manda su identificador', len(remoto['reg'].get('equipoId', '')) > 8 and remoto['reg'].get('remoto') == 1, remoto['reg'])
@@ -162,7 +162,7 @@ ok('la cambia', y.get('ok') and imp()[0]['windowsPrinter'] == 'Caja ñ' and imp(
 ok('y se reconecta con la cola nueva', esperar(lambda: remoto['reg'].get('queues') == [{'code': '305', 'empresa': 'prueba'}], 20), remoto['reg'])
 l = pedir('listar')
 y = pedir('probar', {'huella': l.get('huella'), 'indice': 0})
-ok('la prueba sale en la impresora', y.get('ok') and esperar(lambda: os.path.exists(SAL) and b'Prueba de Soporte' in open(SAL, 'rb').read(), 20), (y, os.listdir(D)))
+ok('la prueba sale en la impresora', y.get('ok') and esperar(lambda: os.path.exists(SAL) and b'Prueba de Soporte' in open(SAL, 'rb').read(), 20), (y, x.stderr, os.path.exists(SAL) and open(SAL, 'rb').read()[:200]))
 y = pedir('volver', {'huella': l.get('huella')})
 ok('vuelve a la anterior', y.get('ok') and imp()[0]['windowsPrinter'] == 'Microsoft Print to PDF' and imp()[0]['queueCode'] == '301', y)
 esperar(lambda: remoto['reg'].get('queues') == [{'code': '301', 'empresa': 'prueba'}], 20)
