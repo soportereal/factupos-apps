@@ -9,6 +9,7 @@ D = r'C:\fp'
 EXE = os.path.join(D, 'factupos-print.exe')
 fallas = []
 anunciar = {'version': None}
+registros = []
 
 
 def ok(nombre, bien, extra=''):
@@ -77,6 +78,7 @@ def limpio():
 async def cola(ws, *_):
     async for m in ws:
         if json.loads(m).get('action') in ('register', 'subscribe'):
+            registros.append(time.time())
             r = {'ok': True, 'action': 'registered', 'queues': ['301']}
             if anunciar['version']:
                 r.update(latestVersion=anunciar['version'], downloadUrl='http://127.0.0.1:8099/nuevo.exe')
@@ -87,6 +89,34 @@ async def cola(ws, *_):
 def servir_cola():
     async def main():
         async with websockets.serve(cola, '127.0.0.1', 9399):
+            await asyncio.Future()
+    asyncio.run(main())
+
+
+async def puente(lee, escribe):
+    """La primera conexión se acepta y no se contesta (#5019); las otras pasan a la cola."""
+    mudas.append(1)
+    if len(mudas) == 1:
+        await asyncio.sleep(600)
+    l2, e2 = await asyncio.open_connection('127.0.0.1', 9399)
+
+    async def pasar(a, b):
+        while True:
+            d = await a.read(65536)
+            if not d:
+                b.close()
+                return
+            b.write(d)
+            await b.drain()
+    await asyncio.gather(pasar(lee, e2), pasar(l2, escribe), return_exceptions=True)
+
+
+mudas = []
+
+
+def servir_puente():
+    async def main():
+        async with await asyncio.start_server(puente, '127.0.0.1', 9398):
             await asyncio.Future()
     asyncio.run(main())
 
@@ -102,6 +132,7 @@ json.dump({'servers': ['ws://127.0.0.1:9399'], 'clientId': 'PRUEBA-CI', 'token':
                          'transport': 'cups', 'address': 'Microsoft Print to PDF', 'printerCode': '301'}]},
           open(os.path.join(D, 'config.json'), 'w'))
 threading.Thread(target=servir_cola, daemon=True).start()
+threading.Thread(target=servir_puente, daemon=True).start()
 web = http.server.ThreadingHTTPServer(('127.0.0.1', 8099), functools.partial(http.server.SimpleHTTPRequestHandler, directory=r'C:\fpweb'))
 threading.Thread(target=web.serve_forever, daemon=True).start()
 
@@ -179,6 +210,16 @@ ok('el .exe es el nuevo y no quedó _new', os.stat(EXE).st_mtime != antes and no
 ok('sigue con vigilante', esperar(lambda: procesos() == 4, 30), procesos())
 ok('sin internet: todo quedó pendiente de mandar', len(leer('bitacora_envio.json', [])) == len(historia()))
 ok('renombrado: no puso otro', len(accesos()) == 1, accesos())
+limpio()
+
+# 6. #5019: el servidor acepta y no contesta la primera vez: Print se cansa de esperar y se registra en el otro intento
+conf = leer('config.json')
+conf['servers'] = ['ws://127.0.0.1:9398']
+json.dump(conf, open(os.path.join(D, 'config.json'), 'w'))
+registros.clear()
+abrir('--hidden')
+ok('sin respuesta al abrir: espera', esperar(lambda: len(mudas) == 1, 30) and not registros, (len(mudas), len(registros)))
+ok('y vuelve a intentar solo', esperar(lambda: len(registros) == 1, 45), (len(mudas), len(registros)))
 limpio()
 
 if fallas:

@@ -48,6 +48,13 @@ jobs:
           pip install "websockets<13"
           python linux/factupos-print/pruebas/prueba_windows.py dist/FactuPOS_Print${{ matrix.suffix }}.exe
 
+      # #5019: que al abrir no se quede sin conectar
+      - name: Probar la conexión al abrir
+        if: always() && !cancelled()
+        shell: pwsh
+        timeout-minutes: 3
+        run: python linux/factupos-print/pruebas/prueba_conexion.py
+
       # #5019: que al actualizarse no quede sin programa ni sin abrir
       - name: Probar el guion de actualización
         if: always() && !cancelled()
