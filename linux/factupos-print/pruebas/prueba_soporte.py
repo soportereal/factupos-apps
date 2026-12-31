@@ -175,6 +175,8 @@ ps.COMPROBAR = 3; c = os.path.join(X86, 'Soporte Remoto SRL'); finge('Soporte Re
 como_vieja(); r = vuelta(); ok('si quedan dos, lo anota', r[0] == 'actualizado' and 'quedaron_dos' in r[2] and 'cambio_id' not in r[2], r); shutil.rmtree(c)
 como_vieja(); json.dump({'antes': '111222333'}, open(app.archivo, 'w')); r = vuelta(olvida=False); ok('si cambió el ID, lo anota aunque se haya cerrado a mitad', 'cambio_id' in r[2], r)
 print('== Ya está la nueva')
-os.makedirs(r'C:\Program Files\FactuPOS Actualizacion', exist_ok=True); open(r'C:\Program Files\FactuPOS Actualizacion\FactuPOS-Actualizacion.exe', 'w').close()
+act = r'C:\Program Files\FactuPOS Actualizacion\FactuPOS-Actualizacion.exe'
+if not os.path.exists(act):     # el instalador publicado desde el 29-dic-2026 ya lo trae
+    os.makedirs(os.path.dirname(act), exist_ok=True); open(act, 'w').close()
 r = vuelta(); ok('no hace nada', r == ('nuevo', [], []), r)
 print('TODO BIEN' if not fallas else 'FALLARON: ' + ', '.join(fallas)); sys.exit(bool(fallas))
