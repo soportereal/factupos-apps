@@ -2,10 +2,12 @@ name: Build Aplicaciones FactuPOS (Windows)
 
 # App de Windows para descargar e instalar las demás apps de FactuPOS sin navegador
 # (idea del dueño, 25-nov-2026, sale del #3907). Se compila en 32 bits: corre en Windows de 32 y 64.
+# 1.0.9 (#4461): en carpeta (--onedir), para poder firmar cada pieza. En main y apps-** sale SIN firma;
+# el firmado sale solo de la rama firma-print, la única que puede usar las claves (entorno «firma»). Nada se publica solo.
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, 'apps-**', firma-print ]
     paths:
       - 'windows/factupos-aplicaciones/**'
       - '.github/workflows/aplicaciones.yml'
@@ -28,23 +30,98 @@ jobs:
           python -m pip install --upgrade pip
           pip install pyinstaller==5.13.2 certifi
 
-      - name: Compilar el .exe
-        run: pyinstaller --onefile --windowed --icon windows/factupos-aplicaciones/aplicaciones.ico --add-data "windows/factupos-aplicaciones/aplicaciones.ico;." --name Aplicaciones-FactuPOS windows/factupos-aplicaciones/aplicaciones.py
+      - name: Compilar el programa
+        run: pyinstaller --onedir --windowed --icon windows/factupos-aplicaciones/aplicaciones.ico --add-data "windows/factupos-aplicaciones/aplicaciones.ico;." --name Aplicaciones-FactuPOS windows/factupos-aplicaciones/aplicaciones.py
 
-      - name: Copiar el .exe junto al instalador
+      - name: Contar las firmas que haría falta gastar
         shell: pwsh
-        run: Copy-Item dist/Aplicaciones-FactuPOS.exe windows/factupos-aplicaciones/installer/
+        run: |
+          $sin = @(Get-ChildItem dist/Aplicaciones-FactuPOS -Recurse -File | Where-Object { $_.Extension -in '.exe', '.dll', '.pyd' -and (Get-AuthenticodeSignature -LiteralPath $_.FullName).Status -ne 'Valid' })
+          "sin firma: $($sin.Count) -> $($sin.Name -join ', ')"
+          "firmas por armado: $($sin.Count + 2)"
 
       - name: Instalar Inno Setup
         run: choco install innosetup -y --no-progress
 
       - name: Compilar el instalador
-        shell: cmd
-        run: '"C:\Program Files (x86)\Inno Setup 6\ISCC.exe" windows\factupos-aplicaciones\installer\aplicaciones.iss'
+        shell: pwsh
+        run: |
+          Copy-Item dist/Aplicaciones-FactuPOS windows/factupos-aplicaciones/installer/ -Recurse
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" windows\factupos-aplicaciones\installer\aplicaciones.iss
+          if ($LASTEXITCODE) { throw 'ISCC' }
+
+      - name: Probar
+        shell: pwsh
+        timeout-minutes: 12
+        run: windows/factupos-aplicaciones/prueba.ps1 "$pwd\windows\factupos-aplicaciones\installer\Output"
+
+      - name: Subir las piezas
+        uses: actions/upload-artifact@v4
+        with:
+          name: aplicaciones-factupos-piezas
+          path: dist/Aplicaciones-FactuPOS
+          retention-days: 1
+          if-no-files-found: error
 
       - name: Subir el instalador
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: aplicaciones-factupos-installer
-          path: windows\factupos-aplicaciones\installer\Output\Aplicaciones-FactuPOS-Setup.exe
+          path: windows\factupos-aplicaciones\installer\Output\*
+
+  firmado:
+    needs: build
+    if: github.ref == 'refs/heads/firma-print'
+    runs-on: windows-latest
+    environment: firma
+    timeout-minutes: 40
+    concurrency: firma
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: aplicaciones-factupos-piezas
+          path: windows/factupos-aplicaciones/installer/Aplicaciones-FactuPOS
+      - run: choco install innosetup -y --no-progress
+      - name: Firmar y armar
+        shell: pwsh
+        env:
+          ES_USERNAME: ${{ secrets.ES_USERNAME }}
+          ES_PASSWORD: ${{ secrets.ES_PASSWORD }}
+          ES_TOTP_SECRET: ${{ secrets.ES_TOTP_SECRET }}
+        run: |
+          cd windows/factupos-aplicaciones/installer
+          $f = "$pwd\firmar.ps1"; $piezas = "$pwd\Aplicaciones-FactuPOS"
+          $sin = @(Get-ChildItem $piezas -Recurse -File | Where-Object { $_.Extension -in '.exe', '.dll', '.pyd' -and (Get-AuthenticodeSignature -LiteralPath $_.FullName).Status -ne 'Valid' })
+          if ($sin.Count -gt 23) { throw "harían falta $($sin.Count + 2) firmas y el tope es 25" }
+          try {
+            & $f preparar
+            & $f firmar $piezas
+            & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DFIRMAR "/Sfp=pwsh.exe -NoProfile -File `$q$f`$q firmar `$f" aplicaciones.iss
+            if ($LASTEXITCODE) { throw 'ISCC' }
+            & $f comprobar "$pwd\Output" $piezas
+          } finally { & $f quitar }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aplicaciones-factupos-firmado
+          path: windows/factupos-aplicaciones/installer/Output/*.exe
           if-no-files-found: error
+
+  probar-firmado:
+    needs: firmado
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: aplicaciones-factupos-firmado
+          path: firmado
+      - shell: pwsh
+        run: windows/factupos-aplicaciones/prueba.ps1 "$pwd\firmado" -Firmado
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pantalla-firmado
+          path: firmado/pantalla.png

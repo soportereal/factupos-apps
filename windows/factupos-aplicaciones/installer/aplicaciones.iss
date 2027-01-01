@@ -19,7 +19,7 @@
 ; 1.0.5: se llama «FactuPOS Apps», igual que la de Linux (dueño). La CARPETA, el .exe, el AppId
 ; y el candado siguen con el nombre viejo: así la actualización cae encima de la instalación de siempre.
 #define MyAppDir "Aplicaciones FactuPOS"
-#define MyAppVersion "1.0.8"
+#define MyAppVersion "1.0.9"
 #define MyAppPublisher "Soporte Real SRL"
 #define MyAppURL "https://soportereal.com"
 #define MyAppExeName "Aplicaciones-FactuPOS.exe"
@@ -52,12 +52,22 @@ UninstallDisplayName={#MyAppName}
 UninstallDisplayIcon={app}\{#MyAppExeName}
 SetupIconFile=aplicaciones.ico
 CloseApplications=yes
+; 1.0.9 (#4461): firmado. «fp» lo define el armado (ISCC /DFIRMAR /Sfp=…): firma el instalador y el desinstalador.
+#ifdef FIRMAR
+SignTool=fp
+SignedUninstaller=yes
+#endif
 
 [Languages]
 Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
 
 [Files]
-Source: "{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
+; 1.0.9 (#4461): el programa va en carpeta, con sus piezas al lado. En un solo .exe las soltaba en %TEMP%
+; en cada arranque, y Windows 11 las bloquea si no llevan firma.
+Source: "Aplicaciones-FactuPOS\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[UninstallDelete]
+Type: dirifempty; Name: "{app}"
 
 [InstallDelete]
 ; Los accesos con el nombre viejo (hasta la 1.0.4): si no, quedarían dos en el Escritorio.
